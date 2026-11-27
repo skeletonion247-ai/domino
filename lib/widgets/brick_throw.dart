@@ -18,7 +18,7 @@ class BrickThrow {
   /// Real sprites cut from the meme image; painted fallbacks are used when
   /// the assets are missing.
   static const String handAsset = 'assets/ui/arm1.png';
-  static const String brickAsset = 'assets/ui/brick1.png';
+  static const String brickAsset = 'assets/ui/memebrick.png';
   // Grip point inside the hand sprite.
   static const double handW = 108;
   static const double handH = 130;
