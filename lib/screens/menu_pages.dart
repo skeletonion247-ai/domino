@@ -738,8 +738,6 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 _toggle('Sound effects', 'Tiles, buttons and score', p.sound,
                     (v) { p.setSound(v); AccountService.instance.updateSettings(sound: v); }),
-                _toggle('Music', 'Menu and table soundtrack', p.music,
-                    (v) { p.setMusic(v); AccountService.instance.updateSettings(music: v); AudioService.instance.setMusicEnabled(v); }),
               ],
             ),
           ),
