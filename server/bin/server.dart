@@ -352,6 +352,7 @@ class Server {
   Timer? _matchmakingTimer;
   DateTime? _matchDeadline;
   late Database db;
+  final String _appBuild = Platform.environment['APP_BUILD'] ?? '0.1.0+2';
 
   void _initDb() {
     final path = Platform.environment['DB_PATH'] ?? 'data/domino.db';
@@ -460,11 +461,19 @@ class Server {
         _onSocket(socket);
         continue;
       }
+      if (request.uri.path == '/domino.apk') {
+        request.response
+          ..statusCode = HttpStatus.found
+          ..headers.set(HttpHeaders.locationHeader,
+              'https://github.com/skeletonion247-ai/domino/releases/latest/download/domino.apk');
+        await request.response.close();
+        continue;
+      }
       await _serveStatic(request);
     }
   }
 
-  static const String _apkBanner = r'''
+  String _apkBanner() => '''
 <style>
 #apk-dl{position:fixed;right:14px;bottom:14px;z-index:99999;display:flex;align-items:center;
  gap:8px;padding:10px 16px;border-radius:999px;
@@ -476,7 +485,7 @@ class Server {
 </style>
 <a id="apk-dl" href="/domino.apk" download="domino.apk">
  <span style="font-size:16px">&#11015;</span>
- <span>Download the Android app</span>
+ <span>Download the Android app (build $_appBuild)</span>
 </a>
 ''';
 
@@ -695,7 +704,7 @@ tick(); setInterval(tick, 5000);
       // Add a floating "download the Android app" link over the game.
       var html = await file.readAsString();
       if (!html.contains('id="apk-dl"')) {
-        html = html.replaceFirst('</body>', '$_apkBanner</body>');
+        html = html.replaceFirst('</body>', '${_apkBanner()}</body>');
       }
       request.response.write(html);
     } else {
