@@ -450,6 +450,14 @@ class Server {
         await request.response.close();
         continue;
       }
+      if (request.uri.path == '/privacy') {
+        request.response
+          ..statusCode = 200
+          ..headers.contentType = ContentType.html
+          ..write(_privacyPage);
+        await request.response.close();
+        continue;
+      }
       // Private admin dashboard: server-only, never linked from the app.
       if (request.uri.path == '/admin' ||
           request.uri.path == '/admin/api/stats') {
@@ -487,6 +495,52 @@ class Server {
  <span style="font-size:16px">&#11015;</span>
  <span>Download the Android app (build $_appBuild)</span>
 </a>
+''';
+
+  static const String _privacyPage = r'''
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy Policy - dominoes-dz</title>
+<style>
+body{font-family:system-ui,Segoe UI,Roboto,sans-serif;max-width:800px;margin:40px auto;padding:0 20px;line-height:1.6;color:#222}
+h1{color:#0b2a5b} h2{margin-top:24px;color:#0b2a5b}
+</style>
+</head>
+<body>
+<h1>Privacy Policy</h1>
+<p>Last updated: 2026-11-27</p>
+<p>This privacy policy applies to the mobile game <strong>dominoes-dz</strong> ("the app").</p>
+
+<h2>Information we collect</h2>
+<ul>
+<li><strong>Account information:</strong> username and a hashed password when you register.</li>
+<li><strong>Gameplay data:</strong> match results, scores, coins, gems, missions, friends list.</li>
+<li><strong>Settings:</strong> sound/vibration preferences.</li>
+<li><strong>Device/technical data:</strong> IP address and connection info for multiplayer.</li>
+</ul>
+
+<h2>How we use your information</h2>
+<p>To provide the game, run multiplayer matches, maintain your profile and wallet, and improve the service.</p>
+
+<h2>Advertising</h2>
+<p>The app may display ads provided by third-party networks (such as Google AdMob). These providers may collect device identifiers and usage data to serve personalized or non-personalized ads, subject to their own privacy policies.</p>
+
+<h2>Data sharing</h2>
+<p>We do not sell personal information. Data is shared only with service providers needed to operate the app (hosting, advertising) and as required by law.</p>
+
+<h2>Data retention &amp; deletion</h2>
+<p>You may request deletion of your account and associated data by contacting us. We retain minimal records as required for security and fraud prevention.</p>
+
+<h2>Children</h2>
+<p>The app is not directed at children under 13. We do not knowingly collect personal information from children under 13.</p>
+
+<h2>Contact</h2>
+<p>For privacy questions, contact the developer via the app's support channel.</p>
+</body>
+</html>
 ''';
 
   bool _adminAuthorized(HttpRequest request) {
