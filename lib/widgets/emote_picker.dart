@@ -68,55 +68,52 @@ class _EmoteWheelState extends State<_EmoteWheel>
   @override
   Widget build(BuildContext context) {
     final n = _emotes.length;
+    const itemW = 76.0;
+    const gap = 8.0;
+    final total = n * itemW + (n - 1) * gap;
+    final screen = MediaQuery.sizeOf(context);
+    final startX = (widget.origin.dx - 24)
+        .clamp(0.0, math.max(0.0, screen.width - total))
+        .toDouble();
+    // Keep the whole row (circle + label) clear of the bottom edge / tray.
+    final top = (widget.origin.dy - 126)
+        .clamp(8.0, math.max(8.0, screen.height - 120))
+        .toDouble();
     return Material(
       color: Colors.transparent,
       child: Stack(
         children: [
-          for (var i = 0; i < n; i++) _button(_emotes[i], i, n),
+          for (var i = 0; i < n; i++)
+            _button(_emotes[i], i, startX + i * (itemW + gap), top),
         ],
       ),
     );
   }
 
-  Widget _button(_Emote emote, int i, int n) {
-    // Arc opening up-right from the avatar.
-    final angle = n == 1
-        ? -0.62
-        : -1.0 + 1.35 * i / (n - 1);
-    final target =
-        widget.origin + Offset(math.cos(angle), math.sin(angle)) * 96;
-
+  Widget _button(_Emote emote, int i, double left, double top) {
     return AnimatedBuilder(
       animation: _c,
       builder: (context, _) {
         final t = Curves.easeOutBack.transform(
-          ((_c.value - i * 0.1) / 0.8).clamp(0.0, 1.0),
+          ((_c.value - i * 0.08) / 0.76).clamp(0.0, 1.0),
         );
         final p = t.clamp(0.0, 1.0);
-        final pos = Offset.lerp(widget.origin, target, p)!;
-        final screen = MediaQuery.sizeOf(context);
-        final left = (pos.dx - 38)
-            .clamp(0.0, math.max(0.0, screen.width - 76))
-            .toDouble();
-        final top = (pos.dy - 30)
-            .clamp(0.0, math.max(0.0, screen.height - 92))
-            .toDouble();
         return Positioned(
           left: left,
-          top: top,
+          top: top + 10 * (1 - p),
           width: 76,
           height: 92,
           child: Opacity(
             opacity: p,
             child: Transform.scale(
-              scale: 0.35 + 0.65 * t,
+              scale: 0.45 + 0.55 * t,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => Navigator.pop(context, emote.id),
                 child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
                       width: 58,
                       height: 58,
                       decoration: BoxDecoration(
@@ -144,26 +141,26 @@ class _EmoteWheelState extends State<_EmoteWheel>
                       ),
                       child: Center(child: emote.icon),
                     ),
-                  const SizedBox(height: 4),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: ArcadeColors.navy.withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      emote.label,
-                      style: const TextStyle(
-                        color: ArcadeColors.gold,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1,
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ArcadeColors.navy.withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        emote.label,
+                        style: const TextStyle(
+                          color: ArcadeColors.gold,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1,
+                        ),
                       ),
                     ),
-                  ),
                   ],
                 ),
               ),

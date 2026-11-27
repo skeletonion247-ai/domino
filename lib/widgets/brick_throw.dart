@@ -6,15 +6,26 @@ import 'package:flutter/material.dart';
 import '../services/audio_service.dart';
 import 'emote_picker.dart';
 
-/// Throws a brick from your avatar to your partner's avatar: a hand rises,
-/// grips the brick, winds up and chucks it. The brick flies with a trail,
-/// BONK, dust and dizzy stars.
+/// Angry brick throw: the hand trembles, steam comes out of the player, then
+/// the brick is hurled fast and flat with speed lines and a hard impact.
 class BrickThrow {
   BrickThrow._();
 
-  static const int durationMs = 1900;
-  static const double _launchMs = 470;
-  static const double _hitMs = 1040;
+  static const int durationMs = 1800;
+  static const double _launchMs = 480;
+  static const double _hitMs = 720;
+
+  /// Real sprites cut from the meme image; painted fallbacks are used when
+  /// the assets are missing.
+  static const String handAsset = 'assets/ui/arm1.png';
+  static const String brickAsset = 'assets/ui/brick1.png';
+  // Grip point inside the hand sprite.
+  static const double handW = 108;
+  static const double handH = 130;
+  static const double gripFx = 0.477;
+  static const double gripFy = 0.025;
+  static const double brickW = 40;
+  static const double brickH = 50;
 
   static BrickThrowRun? play({
     required BuildContext context,
@@ -37,16 +48,20 @@ class BrickThrow {
             return Stack(
               clipBehavior: Clip.none,
               children: [
-                if (ms < 1000) _hand(from, ms),
-                if (ms > _hitMs - 60 && ms < 1620) _ring(to, ms),
-                if (ms > _hitMs - 60 && ms < 1540) _dust(to, ms),
-                if (ms > _hitMs - 60 && ms < 1700) _dizzy(to, ms),
-                if (ms > _hitMs - 80 && ms < 1640) _bonk(to, ms),
+                if (ms > 150 && ms < 620) _steam(from, ms),
                 if (ms < _launchMs) _heldBrick(from, ms),
-                for (var i = 3; i >= 1; i--)
-                  if (ms > _launchMs + i * 40 && ms < _hitMs)
-                    _brickAt(launchFrom, to, ms - i * 40, ghost: i),
-                if (ms >= _launchMs) _brickAt(launchFrom, to, ms),
+                if (ms < 960) _hand(from, ms),
+                if (ms > _hitMs - 60 && ms < 1420) _ring(to, ms),
+                if (ms > _hitMs - 60 && ms < 1340) _dust(to, ms),
+                if (ms > _hitMs - 60 && ms < 1600) _dizzy(to, ms),
+                if (ms > _hitMs - 80 && ms < 1540) _bonk(to, ms),
+                for (var i = 4; i >= 1; i--)
+                  if (ms > _launchMs + i * 26 && ms < _hitMs)
+                    _brickAt(launchFrom, to, ms - i * 26, ghost: i),
+                if (ms >= _launchMs && ms < _hitMs + 400)
+                  _brickAt(launchFrom, to, ms),
+                if (ms > _hitMs - 20 && ms < _hitMs + 170)
+                  _flash(ms),
               ],
             );
           },
@@ -55,10 +70,10 @@ class BrickThrow {
     );
     overlay.insert(entry);
     final timers = <Timer>[
-      Timer(const Duration(milliseconds: 430), () {
+      Timer(const Duration(milliseconds: 450), () {
         AudioService.instance.playWhoosh();
       }),
-      Timer(const Duration(milliseconds: 1020), () {
+      Timer(const Duration(milliseconds: 700), () {
         AudioService.instance.playTonk();
       }),
     ];
@@ -68,46 +83,82 @@ class BrickThrow {
   }
 
   static (Offset pos, double angle) _handPose(Offset from, double ms) {
-    if (ms < 240) {
-      final p = Curves.easeOut.transform((ms / 240).clamp(0.0, 1.0));
-      return (from + Offset(0, 48 * (1 - p)), -0.12);
+    if (ms < 140) {
+      final p = Curves.easeOut.transform((ms / 140).clamp(0.0, 1.0));
+      return (from + Offset(0, 38 * (1 - p)), -0.10);
     }
-    if (ms < 460) {
-      final p = ((ms - 240) / 220).clamp(0.0, 1.0);
-      return (from + Offset(-7 * p, 0), -0.12 - 0.58 * p);
+    if (ms < _launchMs) {
+      // Long, trembling wind-up.
+      final p = ((ms - 140) / (_launchMs - 140)).clamp(0.0, 1.0);
+      final tremble = math.sin(ms * 0.09) * 0.06 * p;
+      return (
+        from + Offset(-16 * Curves.easeOut.transform(p), math.sin(ms * 0.07) * 1.6 * p),
+        -0.10 - 0.85 * Curves.easeIn.transform(p) + tremble,
+      );
     }
-    if (ms < 620) {
-      final p = ((ms - 460) / 160).clamp(0.0, 1.0);
-      return (from + Offset(-7 * (1 - p), 0), -0.70 + 0.95 * p);
+    if (ms < 590) {
+      // Violent snap.
+      final p = ((ms - _launchMs) / 110).clamp(0.0, 1.0);
+      return (
+        from + Offset(-16 * (1 - p), 0),
+        -0.95 + 1.35 * Curves.easeIn.transform(p),
+      );
     }
-    final p = ((ms - 620) / 420).clamp(0.0, 1.0);
-    return (from + Offset(0, 46 * p), 0.25);
+    final p = ((ms - 590) / 370).clamp(0.0, 1.0);
+    return (from + Offset(0, 48 * p), 0.40);
   }
 
   static Offset _grip(Offset from, double ms) {
     final (pos, angle) = _handPose(from, ms);
-    final v = Offset(-40 * math.sin(angle), -40 * math.cos(angle));
+    final v = Offset(-46 * math.sin(angle), -46 * math.cos(angle));
     return pos + v;
   }
 
   static double _handOpacity(double ms) {
-    if (ms < 240) return (ms / 240).clamp(0.0, 1.0);
-    if (ms < 620) return 1;
-    return (1 - (ms - 620) / 380).clamp(0.0, 1.0);
+    if (ms < 140) return (ms / 140).clamp(0.0, 1.0);
+    if (ms < 590) return 1;
+    return (1 - (ms - 590) / 370).clamp(0.0, 1.0);
   }
 
   static Widget _hand(Offset from, double ms) {
     final (pos, angle) = _handPose(from, ms);
+    final angry = ms > 160 && ms < _launchMs;
     return Positioned(
-      left: pos.dx - 32,
-      top: pos.dy - 38,
-      width: 64,
-      height: 74,
+      left: pos.dx - 40,
+      top: pos.dy - 52,
+      width: 80,
+      height: 160,
       child: Opacity(
         opacity: _handOpacity(ms),
         child: Transform.rotate(
           angle: angle,
-          child: const CustomPaint(painter: _HandPainter()),
+          alignment: const Alignment(0, -0.35),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              if (angry)
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFFF3B30).withValues(alpha: 0.55),
+                          blurRadius: 18,
+                          spreadRadius: 2,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              const Positioned.fill(
+                child: CustomPaint(
+                  key: Key('brick-hand'),
+                  painter: _HandPainter(),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -116,19 +167,27 @@ class BrickThrow {
   static Widget _heldBrick(Offset from, double ms) {
     final grip = _grip(from, ms);
     final (_, angle) = _handPose(from, ms);
-    const width = 34.0;
+    final tremble = ms > 160 ? math.sin(ms * 0.11) * 1.8 : 0.0;
     return Positioned(
-      left: grip.dx - width / 2,
-      top: grip.dy - width * 0.25,
-      width: width,
-      height: width * 0.5,
+      left: grip.dx - brickW / 2 + tremble,
+      top: grip.dy - brickH / 2,
+      width: brickW,
+      height: brickH,
       child: Opacity(
         opacity: _handOpacity(ms).clamp(0.0, 1.0),
         child: Transform.rotate(
-          angle: angle,
-          child: const BrickView(width: width),
+          angle: angle + tremble * 0.02,
+          child: _brickImage(),
         ),
       ),
+    );
+  }
+
+  static Widget _brickImage() {
+    return Image.asset(
+      brickAsset,
+      fit: BoxFit.contain,
+      errorBuilder: (_, __, ___) => const BrickView(width: 34),
     );
   }
 
@@ -138,37 +197,38 @@ class BrickThrow {
     double ms, {
     int ghost = 0,
   }) {
-    const width = 34.0;
-    final height = width * 0.5;
+    const width = brickW;
+    const height = brickH;
     Offset pos;
     double angle;
     double scale;
     double opacity = 1;
 
     if (ms < _hitMs) {
-      final p = Curves.easeOut.transform(
+      // Fast and flat: a hard, angry throw rather than a friendly lob.
+      final p = Curves.easeInQuad.transform(
         ((ms - _launchMs) / (_hitMs - _launchMs)).clamp(0.0, 1.0),
       );
       pos =
-          Offset.lerp(from, to, p)! + Offset(0, -175 * 4 * p * (1 - p));
-      angle = p * math.pi * 5;
-      scale = 1.0 + 0.08 * math.sin(p * math.pi);
-    } else if (ms < _hitMs + 150) {
-      final p = ((ms - _hitMs) / 150).clamp(0.0, 1.0);
-      pos = to + Offset(18 * p, -44 * math.sin(p * math.pi));
-      angle = math.pi * 5 + p * 1.6;
-      scale = 1.0;
+          Offset.lerp(from, to, p)! + Offset(0, -80 * 4 * p * (1 - p));
+      angle = p * math.pi * 6;
+      scale = 1.0 + 0.12 * p;
+    } else if (ms < _hitMs + 130) {
+      final p = ((ms - _hitMs) / 130).clamp(0.0, 1.0);
+      pos = to + Offset(22 * p, -54 * math.sin(p * math.pi));
+      angle = math.pi * 6 + p * 2.0;
+      scale = 1.12;
     } else {
-      final t = ((ms - _hitMs - 150) / 640).clamp(0.0, 1.0);
-      pos = to + Offset(18 + 34 * t, 800 * t * t);
-      angle = math.pi * 5 + 1.6 + t * 7;
-      scale = 1.0;
+      final t = ((ms - _hitMs - 130) / 650).clamp(0.0, 1.0);
+      pos = to + Offset(22 + 40 * t, 820 * t * t);
+      angle = math.pi * 6 + 2.0 + t * 8;
+      scale = 1.12;
       opacity = (1 - (t - 0.5).clamp(0.0, 1) / 0.5).clamp(0.0, 1.0);
     }
 
     if (ghost > 0) {
-      opacity = (0.26 / ghost).clamp(0.0, 1.0);
-      scale *= 0.94;
+      opacity = (0.32 / ghost).clamp(0.0, 1.0);
+      scale *= 0.95;
     }
 
     return Positioned(
@@ -182,8 +242,44 @@ class BrickThrow {
           angle: angle,
           child: Transform.scale(
             scale: scale,
-            child: const BrickView(width: width),
+            child: _brickImage(),
           ),
+        ),
+      ),
+    );
+  }
+
+  static Widget _steam(Offset from, double ms) {
+    final t = ((ms - 150) / 470).clamp(0.0, 1.0);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        for (var i = 0; i < 4; i++)
+          Positioned(
+            left: from.dx - 6 + (i.isEven ? -18 : 16) + math.sin(ms / 120 + i) * 6,
+            top: from.dy - 46 - (14 + 26 * t) - i * 4,
+            width: 12 + 8 * t,
+            height: 12 + 8 * t,
+            child: Opacity(
+              opacity: ((1 - t) * 0.5).clamp(0.0, 1.0),
+              child: const DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Color(0xFFF2F2F2),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  static Widget _flash(double ms) {
+    final t = ((ms - (_hitMs - 20)) / 190).clamp(0.0, 1.0);
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: ColoredBox(
+          color: Color.fromRGBO(255, 70, 60, 0.28 * (1 - t)),
         ),
       ),
     );
@@ -191,20 +287,20 @@ class BrickThrow {
 
   static Widget _ring(Offset to, double ms) {
     final t = ((ms - (_hitMs - 60)) / 600).clamp(0.0, 1.0);
-    final size = 18 + 54 * Curves.easeOut.transform(t);
+    final size = 18 + 62 * Curves.easeOut.transform(t);
     return Positioned(
       left: to.dx - size / 2,
       top: to.dy - size / 2,
       width: size,
       height: size,
       child: Opacity(
-        opacity: (1 - t).clamp(0.0, 1.0) * 0.8,
+        opacity: (1 - t).clamp(0.0, 1.0) * 0.85,
         child: DecoratedBox(
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             border: Border.all(
-              color: const Color(0xFFFFD84D),
-              width: 3 * (1 - t) + 1,
+              color: const Color(0xFFFF6B5A),
+              width: 3.5 * (1 - t) + 1,
             ),
           ),
         ),
@@ -217,14 +313,14 @@ class BrickThrow {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        for (var i = 0; i < 7; i++)
+        for (var i = 0; i < 8; i++)
           Positioned(
-            left: to.dx + math.cos(i * 0.9 + 0.4) * (10 + 40 * t) - 3.5,
-            top: to.dy + math.sin(i * 0.9 + 0.4) * (8 + 30 * t) - 3.5,
+            left: to.dx + math.cos(i * 0.85 + 0.4) * (10 + 46 * t) - 3.5,
+            top: to.dy + math.sin(i * 0.85 + 0.4) * (8 + 34 * t) - 3.5,
             width: 7,
             height: 7,
             child: Opacity(
-              opacity: ((1 - t) * 0.55).clamp(0.0, 1.0),
+              opacity: ((1 - t) * 0.6).clamp(0.0, 1.0),
               child: const DecoratedBox(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
@@ -239,33 +335,33 @@ class BrickThrow {
 
   static Widget _bonk(Offset to, double ms) {
     final t = ((ms - (_hitMs - 80)) / 560).clamp(0.0, 1.0);
-    final pop = Curves.easeOutBack.transform((t * 2.4).clamp(0.0, 1.0));
+    final pop = Curves.easeOutBack.transform((t * 2.6).clamp(0.0, 1.0));
     final fade = t < 0.6 ? 1.0 : 1 - (t - 0.6) / 0.4;
     return Positioned(
-      left: to.dx - 64,
-      top: to.dy - 78,
-      width: 128,
+      left: to.dx - 70,
+      top: to.dy - 86,
+      width: 140,
       child: Opacity(
         opacity: fade.clamp(0.0, 1.0),
         child: Transform.rotate(
-          angle: -0.18 + 0.05 * math.sin(t * 18),
+          angle: -0.22 + 0.07 * math.sin(t * 22),
           child: Transform.scale(
-            scale: 0.45 + 0.75 * pop,
+            scale: 0.4 + 0.85 * pop,
             child: const Text(
               'BONK!',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Color(0xFFFFD84D),
-                fontSize: 26,
+                fontSize: 30,
                 fontWeight: FontWeight.w900,
                 letterSpacing: 1,
                 shadows: [
                   Shadow(
-                    color: Color(0xFF5A2015),
+                    color: Color(0xFFB3261E),
                     blurRadius: 0,
                     offset: Offset(2, 2),
                   ),
-                  Shadow(color: Colors.black87, blurRadius: 6),
+                  Shadow(color: Colors.black87, blurRadius: 7),
                 ],
               ),
             ),
@@ -284,8 +380,8 @@ class BrickThrow {
       children: [
         for (var i = 0; i < 3; i++)
           Positioned(
-            left: centre.dx + math.cos(ms / 180 + i * 2.1) * 27 - 4,
-            top: centre.dy + math.sin(ms / 180 + i * 2.1) * 11 - 4,
+            left: centre.dx + math.cos(ms / 160 + i * 2.1) * 28 - 4,
+            top: centre.dy + math.sin(ms / 160 + i * 2.1) * 12 - 4,
             width: 9,
             height: 9,
             child: Opacity(
@@ -304,7 +400,8 @@ class BrickThrow {
   }
 }
 
-/// Cartoon fist holding the brick.
+/// Arm gripping the brick: long fingers over the front, thumb on the side,
+/// wrist and a tapering forearm running off the bottom of the screen.
 class _HandPainter extends CustomPainter {
   const _HandPainter();
 
@@ -312,60 +409,143 @@ class _HandPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    final outline = Paint()
-      ..color = const Color(0xFF6E3D22)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
 
     final skin = Paint()
       ..shader = const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xFFFFE0C4), Color(0xFFF3BE92), Color(0xFFCB8452)],
+        colors: [Color(0xFFFFE3CB), Color(0xFFF4BE95), Color(0xFFC98253)],
       ).createShader(Rect.fromLTWH(0, 0, w, h));
 
-    final sleeve = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Color(0xFF42A5F5), Color(0xFF1565C0)],
-      ).createShader(Rect.fromLTWH(0, h * 0.6, w, h * 0.4));
+    final highlight = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Colors.white.withValues(alpha: 0.20),
+          Colors.white.withValues(alpha: 0.0),
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, w, h));
 
-    // Cuff.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(w * 0.16, h * 0.60, w * 0.68, h * 0.36),
-        const Radius.circular(7),
-      ),
+    final outline = Paint()
+      ..color = const Color(0x8C8A5330)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1;
+
+    final crease = Paint()
+      ..color = const Color(0x2E7A4A2B)
+      ..strokeWidth = 1.1;
+
+    // Forearm, tapering down off the bottom edge.
+    final arm = Path()
+      ..moveTo(w * 0.30, h * 0.50)
+      ..lineTo(w * 0.20, h * 1.04)
+      ..lineTo(w * 0.80, h * 1.04)
+      ..lineTo(w * 0.70, h * 0.50)
+      ..close();
+    canvas.drawPath(arm, skin);
+    canvas.drawPath(arm, highlight);
+    canvas.drawPath(arm, outline);
+
+    // Rolled sleeve at the far end.
+    final sleeve = Path()
+      ..moveTo(w * 0.21, h * 0.90)
+      ..lineTo(w * 0.20, h * 1.04)
+      ..lineTo(w * 0.80, h * 1.04)
+      ..lineTo(w * 0.79, h * 0.90)
+      ..close();
+    canvas.drawPath(
       sleeve,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF42A5F5), Color(0xFF1456B8)],
+        ).createShader(Rect.fromLTWH(0, h * 0.90, w, h * 0.14)),
     );
 
-    // Thumb behind the fist.
+    // Wrist crease.
+    canvas.drawLine(
+      Offset(w * 0.28, h * 0.55),
+      Offset(w * 0.72, h * 0.55),
+      crease,
+    );
+
+    // Palm.
+    final palm = RRect.fromRectAndRadius(
+      Rect.fromLTWH(w * 0.14, h * 0.30, w * 0.72, h * 0.30),
+      const Radius.circular(14),
+    );
+    canvas.drawRRect(palm, skin);
+    canvas.drawRRect(palm, highlight);
+    canvas.drawRRect(palm, outline);
+
+    // Thumb, behind the fingers.
     canvas.save();
-    canvas.translate(w * 0.20, h * 0.50);
-    canvas.rotate(-0.55);
+    canvas.translate(w * 0.23, h * 0.46);
+    canvas.rotate(-0.95);
     final thumb = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: Offset.zero, width: w * 0.26, height: h * 0.34),
-      const Radius.circular(8),
+      Rect.fromCenter(
+        center: Offset.zero,
+        width: w * 0.21,
+        height: h * 0.28,
+      ),
+      Radius.circular(w * 0.105),
     );
     canvas.drawRRect(thumb, skin);
     canvas.drawRRect(thumb, outline);
     canvas.restore();
 
-    // Fist.
-    final fist = RRect.fromRectAndRadius(
-      Rect.fromLTWH(w * 0.12, h * 0.16, w * 0.74, h * 0.52),
-      const Radius.circular(13),
-    );
-    canvas.drawRRect(fist, skin);
-    canvas.drawRRect(fist, outline);
-
-    // Knuckles.
+    // Four fingers of different lengths, curled over the brick.
+    const lengths = [0.30, 0.32, 0.30, 0.27];
     for (var i = 0; i < 4; i++) {
-      final c = Offset(w * (0.22 + i * 0.19), h * 0.18);
-      canvas.drawCircle(c, w * 0.11, skin);
-      canvas.drawCircle(c, w * 0.11, outline);
+      final x = w * (0.11 + i * 0.195);
+      final fw = w * 0.175;
+      final fl = h * lengths[i];
+      final finger = RRect.fromRectAndRadius(
+        Rect.fromLTWH(x, h * 0.015, fw, fl),
+        Radius.circular(fw / 2),
+      );
+      canvas.drawRRect(finger, skin);
+      canvas.drawRRect(finger, highlight);
+      canvas.drawRRect(finger, outline);
+
+      // Nail.
+      final nail = Rect.fromCenter(
+        center: Offset(x + fw / 2, h * 0.055),
+        width: fw * 0.55,
+        height: h * 0.042,
+      );
+      canvas.drawOval(nail, Paint()..color = const Color(0xFFFFEDE0));
+      canvas.drawOval(
+        nail,
+        Paint()
+          ..color = const Color(0x228A5330)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8,
+      );
+
+      // Knuckle creases.
+      canvas.drawLine(
+        Offset(x + fw * 0.12, h * 0.19),
+        Offset(x + fw * 0.88, h * 0.19),
+        crease,
+      );
+      canvas.drawLine(
+        Offset(x + fw * 0.12, h * 0.27),
+        Offset(x + fw * 0.88, h * 0.27),
+        crease,
+      );
     }
+
+    // Shadow where the fingers meet the palm.
+    canvas.drawLine(
+      Offset(w * 0.15, h * 0.31),
+      Offset(w * 0.85, h * 0.31),
+      Paint()
+        ..color = const Color(0x266E3D22)
+        ..strokeWidth = 3,
+    );
   }
 
   @override

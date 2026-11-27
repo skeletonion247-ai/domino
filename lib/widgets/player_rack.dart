@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../models/domino_tile.dart';
@@ -188,17 +190,42 @@ class _SmoothHand extends StatefulWidget {
   State<_SmoothHand> createState() => _SmoothHandState();
 }
 
-class _SmoothHandState extends State<_SmoothHand> {
+class _SmoothHandState extends State<_SmoothHand>
+    with SingleTickerProviderStateMixin {
+  /// Two quick pulses when it becomes my turn.
+  late final AnimationController _flash = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 700),
+  );
+
   int? _dragIndex;
   int? _targetIndex;
   Rect? _tapRect;
   bool _droppedInHand = false;
+
+  /// The tile just dropped: it snaps to its slot instead of sliding across
+  /// the whole hand (the others are already in place from the preview).
+  DominoTile? _droppedTile;
 
   // Layout metrics cached from the last build so drag callbacks can map a
   // global pointer position to a slot index.
   double _leftPad = 0;
   double _slotW = 1;
   int _count = 0;
+
+  @override
+  void didUpdateWidget(covariant _SmoothHand oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isMyTurn && widget.isMyTurn) {
+      _flash.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _flash.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -243,12 +270,31 @@ class _SmoothHandState extends State<_SmoothHand> {
             _finishDrag();
           },
           builder: (context, candidate, rejected) {
-            return Stack(
+            final tiles = Stack(
               clipBehavior: Clip.none,
               children: [
                 for (var i = 0; i < n; i++)
                   _buildTile(i, xFor(i), topPad, scale, tileW, tileH, slotW),
               ],
+            );
+            return AnimatedBuilder(
+              animation: _flash,
+              child: tiles,
+              builder: (context, child) {
+                // Two pulses: sin^2 completes one cycle every 0.5.
+                final pulse = math.pow(
+                  math.sin(2 * math.pi * _flash.value),
+                  2,
+                ).toDouble();
+                if (pulse < 0.02) return child!;
+                return ColorFiltered(
+                  colorFilter: ColorFilter.mode(
+                    Color.fromRGBO(255, 255, 255, pulse * 0.55),
+                    BlendMode.srcATop,
+                  ),
+                  child: child!,
+                );
+              },
             );
           },
         );
@@ -272,15 +318,19 @@ class _SmoothHandState extends State<_SmoothHand> {
     final to = _targetIndex;
     final dropped = _droppedInHand;
     _droppedInHand = false;
-    // Reorder first so the tiles glide straight to their new slots; clearing
-    // the drag state first made them snap back for one frame.
     if (dropped && from != null && to != null && from != to) {
+      _droppedTile = widget.hand[from];
       widget.onReorder(from, to);
     }
     setState(() {
       _dragIndex = null;
       _targetIndex = null;
     });
+    if (_droppedTile != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _droppedTile = null);
+      });
+    }
   }
 
   Widget _buildTile(
@@ -301,7 +351,9 @@ class _SmoothHandState extends State<_SmoothHand> {
 
     return AnimatedPositioned(
       key: ValueKey(tile),
-      duration: const Duration(milliseconds: 160),
+      duration: tile == _droppedTile
+          ? Duration.zero
+          : const Duration(milliseconds: 160),
       curve: Curves.easeOutCubic,
       left: x - shiftX,
       top: topPad - shiftY,

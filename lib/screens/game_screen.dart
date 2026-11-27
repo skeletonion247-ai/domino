@@ -308,6 +308,7 @@ class _GameScreenState extends State<GameScreen>
       size: box.size,
       top: _topRun,
       bottom: _bottomRun,
+      rotated: box.size.width > box.size.height,
     );
     if (next.top != _topRun || next.bottom != _bottomRun) {
       setState(() {
@@ -438,6 +439,7 @@ class _GameScreenState extends State<GameScreen>
       smart: true,
       topRun: _topRun,
       bottomRun: _bottomRun,
+      rotated: size.width > size.height,
     );
     final bounds = layout.bounds;
     final scale = layout.scale;
@@ -590,6 +592,7 @@ class _GameScreenState extends State<GameScreen>
       smart: true,
       topRun: _topRun,
       bottomRun: _bottomRun,
+      rotated: size.width > size.height,
     );
     final next = computeLayout(
       sim,
@@ -598,6 +601,7 @@ class _GameScreenState extends State<GameScreen>
       smart: true,
       topRun: _topRun,
       bottomRun: _bottomRun,
+      rotated: size.width > size.height,
     );
 
     final endTile = side == 'left' ? _leftEndTile : _rightEndTile;
@@ -1083,6 +1087,7 @@ class _GameScreenState extends State<GameScreen>
       smart: true,
       topRun: _topRun,
       bottomRun: _bottomRun,
+      rotated: size.width > size.height,
     );
     final origin = box.localToGlobal(Offset.zero);
     return [

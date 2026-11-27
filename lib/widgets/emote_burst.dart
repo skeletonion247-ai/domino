@@ -17,6 +17,11 @@ class EmoteBurst {
     Color color = const Color(0xFFFFD84D),
   }) {
     final overlay = Overlay.of(context);
+    final screen = MediaQuery.sizeOf(context);
+    // Keep the whole label on screen even when the seat is at the edge.
+    final left = (at.dx - 90)
+        .clamp(6.0, math.max(6.0, screen.width - 186))
+        .toDouble();
     final controller = AnimationController(
       vsync: vsync,
       duration: const Duration(milliseconds: durationMs),
@@ -38,8 +43,8 @@ class EmoteBurst {
               clipBehavior: Clip.none,
               children: [
                 Positioned(
-                  left: at.dx - 90,
-                  top: at.dy - 46 - rise,
+                  left: left,
+                  top: (at.dy - 46 - rise).clamp(4.0, screen.height),
                   width: 180,
                   child: Opacity(
                     opacity: fade.clamp(0.0, 1.0),

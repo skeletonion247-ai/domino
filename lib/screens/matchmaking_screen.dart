@@ -506,6 +506,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
       smart: true,
       topRun: _topRun,
       bottomRun: _bottomRun,
+      rotated: size.width > size.height,
     );
     final origin = box.localToGlobal(Offset.zero);
     return [
@@ -538,6 +539,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
       size: box.size,
       top: _topRun,
       bottom: _bottomRun,
+      rotated: box.size.width > box.size.height,
     );
     if (next.top != _topRun || next.bottom != _bottomRun) {
       setState(() {
@@ -910,6 +912,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
       [..._board, PlacedTile(tile, side, connected)],
       maxWidth: size.width,
       maxHeight: size.height,
+      rotated: size.width > size.height,
     );
     final placement = layout.positions.firstWhere((p) => p.tile == tile);
     final bounds = layout.bounds;
@@ -949,6 +952,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
       smart: true,
       topRun: _topRun,
       bottomRun: _bottomRun,
+      rotated: size.width > size.height,
     );
     final next = computeLayout(
       sim,
@@ -957,6 +961,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
       smart: true,
       topRun: _topRun,
       bottomRun: _bottomRun,
+      rotated: size.width > size.height,
     );
 
     // The tile the new one attaches to: the last tile on that side, or the

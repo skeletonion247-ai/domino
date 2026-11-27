@@ -417,6 +417,14 @@ class Server {
       );
     ''');
     db.execute('''
+      CREATE TABLE IF NOT EXISTS ad_rewards (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER,
+        reward_type TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+    ''');
+    db.execute('''
       CREATE TABLE IF NOT EXISTS friends (
         user_id INTEGER NOT NULL,
         friend_id INTEGER NOT NULL,
@@ -441,6 +449,12 @@ class Server {
         await request.response.close();
         continue;
       }
+      // Private admin dashboard: server-only, never linked from the app.
+      if (request.uri.path == '/admin' ||
+          request.uri.path == '/admin/api/stats') {
+        await _serveAdmin(request);
+        continue;
+      }
       if (WebSocketTransformer.isUpgradeRequest(request)) {
         final socket = await WebSocketTransformer.upgrade(request);
         _onSocket(socket);
@@ -449,6 +463,208 @@ class Server {
       await _serveStatic(request);
     }
   }
+
+  static const String _apkBanner = r'''
+<style>
+#apk-dl{position:fixed;right:14px;bottom:14px;z-index:99999;display:flex;align-items:center;
+ gap:8px;padding:10px 16px;border-radius:999px;
+ background:linear-gradient(180deg,#ffd84d,#f2a100);color:#0b2a5b;
+ font:800 13px system-ui,Segoe UI,Roboto,sans-serif;text-decoration:none;
+ box-shadow:0 8px 20px #0007,inset 0 1px 0 #fff9;border:2px solid #fff}
+#apk-dl:hover{filter:brightness(1.06)}
+@media (max-width:620px){#apk-dl{right:10px;bottom:10px;padding:9px 13px;font-size:12px}}
+</style>
+<a id="apk-dl" href="/domino.apk" download="domino.apk">
+ <span style="font-size:16px">&#11015;</span>
+ <span>Download the Android app</span>
+</a>
+''';
+
+  bool _adminAuthorized(HttpRequest request) {
+    final header = request.headers.value(HttpHeaders.authorizationHeader);
+    if (header == null || !header.startsWith('Basic ')) return false;
+    final user = Platform.environment['ADMIN_USER'] ?? 'admin';
+    final pass = Platform.environment['ADMIN_PASS'] ?? 'domino-admin';
+    try {
+      final decoded = utf8.decode(base64.decode(header.substring(6)));
+      return decoded == '$user:$pass';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _serveAdmin(HttpRequest request) async {
+    if (!_adminAuthorized(request)) {
+      request.response
+        ..statusCode = HttpStatus.unauthorized
+        ..headers.set(
+          HttpHeaders.wwwAuthenticateHeader,
+          'Basic realm="Domino Admin", charset="UTF-8"',
+        )
+        ..write('Authentication required');
+      await request.response.close();
+      return;
+    }
+    request.response.headers.set('Cache-Control', 'no-store');
+    if (request.uri.path == '/admin/api/stats') {
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(jsonEncode(_adminStats()));
+    } else {
+      request.response.headers.contentType = ContentType.html;
+      request.response.write(_adminPage);
+    }
+    await request.response.close();
+  }
+
+  int _count(String sql) {
+    final rows = db.select(sql);
+    if (rows.isEmpty) return 0;
+    final v = rows.first.values.first;
+    return (v as num?)?.toInt() ?? 0;
+  }
+
+  Map<String, dynamic> _adminStats() {
+    final days = db.select(
+      "SELECT substr(played_at,1,10) AS d, COUNT(*) AS n FROM matches "
+      "GROUP BY d ORDER BY d DESC LIMIT 7",
+    );
+    final recent = db.select(
+      'SELECT room_id, winner_team, scores, played_at FROM matches '
+      'ORDER BY id DESC LIMIT 12',
+    );
+    final top = db.select(
+      'SELECT u.username, s.wins, s.losses, s.total_score, s.games_played '
+      'FROM stats s JOIN users u ON u.id = s.user_id '
+      'ORDER BY s.total_score DESC, s.wins DESC LIMIT 10',
+    );
+    return {
+      'online': onlineUsers.length,
+      'rooms': rooms.length,
+      'queue': queue.length,
+      'accounts': _count('SELECT COUNT(*) FROM users'),
+      'newAccounts': _count(
+        "SELECT COUNT(*) FROM users WHERE created_at >= date('now','-7 day')",
+      ),
+      'matches': _count('SELECT COUNT(*) FROM matches'),
+      'coins': _count('SELECT COALESCE(SUM(coins),0) FROM wallet'),
+      'gems': _count('SELECT COALESCE(SUM(gems),0) FROM wallet'),
+      'wins': _count('SELECT COALESCE(SUM(wins),0) FROM stats'),
+      'losses': _count('SELECT COALESCE(SUM(losses),0) FROM stats'),
+      'ads': _count('SELECT COUNT(*) FROM ad_rewards'),
+      'adsToday': _count(
+        "SELECT COUNT(*) FROM ad_rewards WHERE created_at >= date('now')",
+      ),
+      'days': [
+        for (final r in days) {'d': r['d'], 'n': r['n']},
+      ],
+      'recent': [
+        for (final r in recent)
+          {
+            'room': r['room_id'],
+            'winner': r['winner_team'],
+            'scores': r['scores'],
+            'played': r['played_at'],
+          },
+      ],
+      'top': [
+        for (final r in top)
+          {
+            'name': r['username'],
+            'wins': r['wins'],
+            'losses': r['losses'],
+            'score': r['total_score'],
+            'games': r['games_played'],
+          },
+      ],
+    };
+  }
+
+  static const String _adminPage = r'''
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Domino Admin</title>
+<style>
+:root{--bg:#0b1424;--panel:#152238;--line:#22314a;--text:#e8eefc;--dim:#8fa3c4;--gold:#ffd84d;--aqua:#45f0d2;--pink:#ff5fa2}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.4 system-ui,Segoe UI,Roboto,sans-serif;color:var(--text);background:radial-gradient(1200px 700px at 20% 0%,#15305c,#0b1424 60%)}
+header{display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0;letter-spacing:2px}
+h1 span{color:var(--gold)}
+.pill{padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim);font-size:12px}
+main{padding:18px 22px;max-width:1200px;margin:0 auto}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.card{background:linear-gradient(180deg,#16243b,#111c2e);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 10px 24px #0006}
+.card .k{color:var(--dim);font-size:11px;letter-spacing:1.4px;text-transform:uppercase}
+.card .v{font-size:26px;font-weight:800;margin-top:6px}
+.gold{color:var(--gold)}.aqua{color:var(--aqua)}.pink{color:var(--pink)}
+h2{font-size:12px;letter-spacing:1.6px;color:var(--dim);margin:26px 0 10px;text-transform:uppercase}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid #1c2a42;font-size:13px}
+th{color:var(--dim);font-size:11px;letter-spacing:1px;text-transform:uppercase}
+tr:last-child td{border-bottom:0}
+.bars{display:grid;gap:8px}
+.bar{display:grid;grid-template-columns:110px 1fr 40px;align-items:center;gap:10px;color:var(--dim);font-size:12px}
+.bar i{display:block;height:10px;border-radius:6px;background:linear-gradient(90deg,#2e94ea,#45f0d2)}
+.muted{color:var(--dim)}
+</style>
+</head>
+<body>
+<header><h1>DOMINO <span>· ADMIN</span></h1><div class="pill" id="upd">updating…</div></header>
+<main>
+<div class="grid" id="cards"></div>
+<h2>Matches per day</h2><div class="bars" id="days"></div>
+<h2>Recent matches</h2><div id="matches"></div>
+<h2>Top players</h2><div id="top"></div>
+<p class="muted" style="margin-top:26px">Auto-refresh every 5s · private URL, keep the key to yourself.</p>
+</main>
+<script>
+const KEY = '';
+const el = id => document.getElementById(id);
+const card = (k,v,cls) => '<div class="card"><div class="k">'+k+'</div><div class="v '+(cls||'')+'">'+v+'</div></div>';
+function table(cols, rows){
+  if(!rows.length) return '<p class="muted">No data yet.</p>';
+  return '<table><thead><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+
+    rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+}
+async function tick(){
+  try{
+    const r = await fetch('/admin/api/stats?key='+encodeURIComponent(KEY));
+    if(!r.ok) throw new Error('HTTP '+r.status+' (bad key?)');
+    const d = await r.json();
+    el('cards').innerHTML = [
+      card('Online players', d.online, 'aqua'),
+      card('Live rooms', d.rooms),
+      card('In queue', d.queue),
+      card('Accounts', d.accounts, 'gold'),
+      card('Matches played', d.matches, 'gold'),
+      card('Coins in play', d.coins),
+      card('Gems in play', d.gems, 'pink'),
+      card('Wins / losses', d.wins+' / '+d.losses),
+      card('Ads watched', d.ads),
+      card('Ads today', d.adsToday, 'pink'),
+      card('New accounts (7d)', d.newAccounts)
+    ].join('');
+    const max = Math.max(1, ...d.days.map(x=>x.n));
+    el('days').innerHTML = d.days.length
+      ? d.days.map(x=>'<div class="bar"><span>'+x.d+'</span><i style="width:'+Math.round(100*x.n/max)+'%"></i><span>'+x.n+'</span></div>').join('')
+      : '<p class="muted">No matches yet.</p>';
+    el('matches').innerHTML = table(['Room','Winner','Score','Played'],
+      d.recent.map(m=>[m.room, 'Team '+(m.winner+1), m.scores, (m.played||'').replace('T',' ').slice(0,16)]));
+    el('top').innerHTML = table(['Player','Wins','Losses','Score','Games'],
+      d.top.map(t=>[t.name,t.wins,t.losses,t.score,t.games]));
+    el('upd').textContent = 'updated '+new Date().toLocaleTimeString();
+  }catch(e){
+    el('upd').textContent = 'error: '+e.message;
+  }
+}
+tick(); setInterval(tick, 5000);
+</script>
+</body>
+</html>
+''';
 
   Future<void> _serveStatic(HttpRequest request) async {
     final root = Platform.environment['STATIC_DIR'] ?? 'web';
@@ -471,8 +687,20 @@ class Server {
       }
     }
     final ext = path.split('.').last.toLowerCase();
-    request.response.headers.contentType = _contentType(ext);
-    await request.response.addStream(file.openRead());
+    final isIndex = file.path.endsWith('index.html');
+    request.response.headers.contentType = isIndex
+        ? ContentType.html
+        : _contentType(ext);
+    if (isIndex) {
+      // Add a floating "download the Android app" link over the game.
+      var html = await file.readAsString();
+      if (!html.contains('id="apk-dl"')) {
+        html = html.replaceFirst('</body>', '$_apkBanner</body>');
+      }
+      request.response.write(html);
+    } else {
+      await request.response.addStream(file.openRead());
+    }
     await request.response.close();
   }
 
@@ -497,6 +725,8 @@ class Server {
         return ContentType('image', 'x-icon');
       case 'wasm':
         return ContentType('application', 'wasm');
+      case 'apk':
+        return ContentType('application', 'vnd.android.package-archive');
       case 'txt':
         return ContentType.text;
       default:
@@ -936,6 +1166,10 @@ class Server {
   void _adReward(Client client, Map<String, dynamic> message) {
     if (client.userId == null) throw 'Login required.';
     final type = (message['rewardType'] as String?) ?? 'coins';
+    db.execute(
+      'INSERT INTO ad_rewards(user_id, reward_type, created_at) VALUES (?,?,?)',
+      [client.userId, type, DateTime.now().toIso8601String()],
+    );
     db.execute('INSERT OR IGNORE INTO wallet(user_id) VALUES (?)', [client.userId]);
     if (type == 'coins') {
       db.execute('UPDATE wallet SET coins = coins + 50 WHERE user_id = ?', [client.userId]);

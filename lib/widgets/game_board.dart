@@ -688,8 +688,23 @@ SnakeLayout computeLayout(
   bool smart = false,
   double topRun = 3.0,
   double bottomRun = 3.0,
+  bool rotated = false,
 }) {
   if (board.isEmpty) return SnakeLayout(const [], Rect.zero, 1.0);
+
+  // Desktop: the same snake, rotated 90°. Computed in the transposed box so
+  // the arms run up/down and the turns left/right.
+  if (rotated) {
+    final inner = computeLayout(
+      board,
+      maxWidth: maxHeight,
+      maxHeight: maxWidth,
+      smart: smart,
+      topRun: topRun,
+      bottomRun: bottomRun,
+    );
+    return _rotateLayout(inner);
+  }
 
   const middleCount = 3;
   final middle = board.skip(1).take(middleCount - 1).toList();
@@ -866,6 +881,42 @@ SnakeLayout computeLayout(
 /// Anchoring here (instead of centring the bounds) keeps tiles still when one
 /// is added: the board grows around the centre tile instead of jumping half a
 /// tile sideways.
+/// Rotates a snake layout 90°: the arms (left/right) become up/down and the
+/// turns become left/right. The centre tile flips from vertical to horizontal.
+SnakeLayout _rotateLayout(SnakeLayout l) {
+  final b = l.bounds;
+  final rotatedBounds = Rect.fromLTRB(-b.bottom, b.left, -b.top, b.right);
+  final positions = l.positions
+      .map(
+        (p) {
+          // The board turns 90° clockwise, so each sprite advances one
+          // quarter turn too (RotatedBox turns clockwise).
+          final qt = (p.horizontal ? 1 : 0) + (p.isFlipped ? 2 : 0);
+          final nqt = (qt + 1) % 4;
+          return TilePlacement(
+            p.tile,
+            Offset(-p.offset.dy, p.offset.dx),
+            nqt == 1 || nqt == 3,
+            nqt >= 2,
+            _rot90(p.angle),
+          );
+        },
+      )
+      .toList();
+  return SnakeLayout(positions, rotatedBounds, l.scale, fellBack: l.fellBack);
+}
+
+double _rot90(double degrees) {
+  var r = degrees - 90;
+  while (r < -180) {
+    r += 360;
+  }
+  while (r > 180) {
+    r -= 360;
+  }
+  return r;
+}
+
 Offset boardOrigin(Size size, Rect bounds) {
   var x = size.width / 2;
   var y = size.height / 2;
@@ -880,12 +931,15 @@ Offset boardOrigin(Size size, Rect bounds) {
   List<PlacedTile> board, {
   required double maxWidth,
   required double maxHeight,
+  bool rotated = false,
 }) {
   if (board.length < 5) return (top: false, bottom: false);
+  // Always evaluated in the un-rotated space: when the board is rotated the
+  // layout is computed in the transposed box.
   final layout = computeLayout(
     board,
-    maxWidth: maxWidth,
-    maxHeight: maxHeight,
+    maxWidth: rotated ? maxHeight : maxWidth,
+    maxHeight: rotated ? maxWidth : maxHeight,
     smart: true,
   );
   final threshold = _tileH * layout.scale * 0.5;
@@ -915,24 +969,27 @@ Offset boardOrigin(Size size, Rect bounds) {
   required Size size,
   required double top,
   required double bottom,
+  bool rotated = false,
 }) {
   if (top == 4 && bottom == 4) return (top: top, bottom: bottom);
-  if (size.width >= size.height) return (top: top, bottom: bottom);
+  // The growth logic lives in the un-rotated space: the box is transposed
+  // when the board is rotated, and the check only applies to portrait.
+  if (!rotated && size.width >= size.height) {
+    return (top: top, bottom: bottom);
+  }
+  final effW = rotated ? size.height : size.width;
+  final effH = rotated ? size.width : size.height;
 
   // Never grow a vertical run before its own horizontal row is already laid.
-  final full = fullHorizontalRows(
-    board,
-    maxWidth: size.width,
-    maxHeight: size.height,
-  );
+  final full = fullHorizontalRows(board, maxWidth: effW, maxHeight: effH);
   if ((top == 4 || !full.top) && (bottom == 4 || !full.bottom)) {
     return (top: top, bottom: bottom);
   }
 
   SnakeLayout at(double t, double b) => computeLayout(
         board,
-        maxWidth: size.width,
-        maxHeight: size.height,
+        maxWidth: effW,
+        maxHeight: effH,
         smart: true,
         topRun: t,
         bottomRun: b,
@@ -1203,6 +1260,8 @@ class GameBoard extends StatelessWidget {
           smart: smart,
           topRun: topRun,
           bottomRun: bottomRun,
+          // Desktop: rotate the snake 90° so it grows up/down.
+          rotated: constraints.maxWidth > constraints.maxHeight,
         );
         final bounds = layout.bounds;
         final origin = boardOrigin(

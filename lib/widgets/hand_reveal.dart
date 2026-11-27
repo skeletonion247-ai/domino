@@ -50,6 +50,23 @@ class HandReveal {
     final specs = <_RevealSpec>[];
     var index = 0;
 
+    // Tiles already on the board. The caller hides the board while this runs,
+    // so these backs take its place exactly.
+    for (final tile in boardTiles) {
+      final base = tile.horizontal ? math.pi / 2 : 0.0;
+      specs.add(
+        _RevealSpec(
+          tile: tile.tile,
+          slot: tile.center,
+          startScale: tile.scale,
+          startAngle: base,
+          faceAngle: base + (tile.flipped ? math.pi : 0),
+          delay: (index % 7) * 12.0,
+        ),
+      );
+      index++;
+    }
+
     // Tiles in the players' hands, waiting on their own side.
     for (var seat = 0; seat < hands.length; seat++) {
       final tiles = hands[seat];
@@ -102,23 +119,6 @@ class HandReveal {
         );
         index++;
       }
-    }
-
-    // Tiles already on the board. The caller hides the board while this runs,
-    // so these backs take its place exactly.
-    for (final tile in boardTiles) {
-      final base = tile.horizontal ? math.pi / 2 : 0.0;
-      specs.add(
-        _RevealSpec(
-          tile: tile.tile,
-          slot: tile.center,
-          startScale: tile.scale,
-          startAngle: base,
-          faceAngle: base + (tile.flipped ? math.pi : 0),
-          delay: (index % 7) * 12.0,
-        ),
-      );
-      index++;
     }
 
     if (specs.isEmpty) return null;
