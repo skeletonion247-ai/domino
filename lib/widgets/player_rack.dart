@@ -135,15 +135,17 @@ class PlayerRack extends StatelessWidget {
                 height: 44,
                 child: Stack(
                   alignment: Alignment.center,
+                  clipBehavior: Clip.none,
                   children: [
                     if (isMyTurn)
                       SizedBox(
-                        width: 44,
-                        height: 44,
+                        width: 52,
+                        height: 52,
                         child: CircularProgressIndicator(
                           value: turnFraction.clamp(0.0, 1.0),
-                          strokeWidth: 3,
-                          backgroundColor: Colors.black.withValues(alpha: 0.35),
+                          strokeWidth: 5,
+                          strokeCap: StrokeCap.round,
+                          backgroundColor: Colors.black.withValues(alpha: 0.55),
                           valueColor: const AlwaysStoppedAnimation(
                             Color(0xFFFFD700),
                           ),

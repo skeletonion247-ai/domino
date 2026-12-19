@@ -131,15 +131,17 @@ class OpponentSeat extends StatelessWidget {
       height: 46,
       child: Stack(
         alignment: Alignment.center,
+        clipBehavior: Clip.none,
         children: [
           if (isCurrentTurn)
             SizedBox(
-              width: 46,
-              height: 46,
+              width: 54,
+              height: 54,
               child: CircularProgressIndicator(
                 value: turnProgress.clamp(0.0, 1.0),
-                strokeWidth: 3,
-                backgroundColor: Colors.black.withValues(alpha: 0.35),
+                strokeWidth: 5,
+                strokeCap: StrokeCap.round,
+                backgroundColor: Colors.black.withValues(alpha: 0.55),
                 valueColor: const AlwaysStoppedAnimation(Color(0xFFFFD700)),
               ),
             ),
