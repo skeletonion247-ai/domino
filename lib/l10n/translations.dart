@@ -113,7 +113,6 @@ const Map<String, String> _ar = <String, String>{
   'HA HA HA': 'ها ها ها',
   'LAUGH': 'ضحك',
   'GG WP': 'GG WP',
-  'WATCH AD': 'مشاهدة إعلان',
   'COPY CODE': 'نسخ الرمز',
 
   // Emotes / names
@@ -150,15 +149,16 @@ const Map<String, String> _ar = <String, String>{
   'Register': 'تسجيل',
   'Logout': 'تسجيل الخروج',
   'Close': 'إغلاق',
-  'Ad +50 coins': 'إعلان +50 عملة',
-  'Ad +5 gems': 'إعلان +5 أحجار كريمة',
   'coins': 'عملة',
   'gems': 'حجر كريم',
-  'reward earned': 'تم استلام المكافأة',
   '2 v 2 ONLINE': '2 ضد 2 أونلاين',
   'mode is coming soon': 'قادم قريباً',
   'MODE': 'وضع',
   'Download Android app': 'تحميل تطبيق أندرويد',
+  'The shop is not available yet. Earn coins by playing matches.':
+      'المتجر غير متاح حالياً. اكسب العملات من خلال لعب المباريات.',
+  'Rewarded ads are currently unavailable.':
+      'الإعلانات المكافئة غير متاحة حالياً.',
 
   // Menu pages
   'Live server rankings': 'ترتيب اللاعبين المباشر',

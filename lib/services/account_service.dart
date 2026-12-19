@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-import 'ad_service.dart';
 import 'frame_catalog.dart';
 import 'player_profile.dart';
 
@@ -347,10 +346,4 @@ class AccountService extends ChangeNotifier {
 
   void inviteFriend(int friendId) =>
       _send({'type': 'invite_friend', 'friendId': friendId});
-
-  Future<void> claimAdReward(String rewardType) async {
-    final ok = await adService.showRewardedAd(rewardType: rewardType);
-    if (!ok) return;
-    _send({'type': 'ad_reward', 'rewardType': rewardType});
-  }
 }

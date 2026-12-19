@@ -1253,30 +1253,6 @@ class _ProfilePageState extends State<ProfilePage> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: MenuPressButton(
-                            onTap: () =>
-                                AccountService.instance.claimAdReward('coins'),
-                            height: 42,
-                            depth: 5,
-                            radius: 13,
-                            faceColors: const [
-                              MenuColors.green,
-                              MenuColors.greenDeep,
-                            ],
-                            edgeColor: MenuColors.greenEdge,
-                            child: Text(
-                              '${tr('AD')} +50 ${tr('COINS')}',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 0.6,
-                              ),
-                            ),
-                          ),
-                        ),
                       ],
                     ),
                   ],

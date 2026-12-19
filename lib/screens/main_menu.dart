@@ -10,11 +10,8 @@ import '../services/apk_download.dart';
 import '../services/language_service.dart';
 
 import '../models/domino_tile.dart';
-import '../services/ad_service.dart';
 import '../services/account_service.dart';
-import '../services/ad_service.dart';
 import '../services/player_profile.dart';
-import '../widgets/auth_dialog.dart';
 import '../widgets/level_avatar.dart';
 import '../widgets/sprite_domino_tile.dart';
 import 'game_screen.dart';
@@ -100,10 +97,6 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  Future<void> _showAccountDialog() async {
-    await showAuthDialog(context);
-  }
-
   void _openPage(Widget page) {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
   }
@@ -132,122 +125,17 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
   }
 
   void _openStore() {
-    showModalBottomSheet<void>(
+    showDialog<void>(
       context: context,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: _Panel(
-            radius: 22,
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      tr('STORE'),
-                      style: TextStyle(
-                        color: _C.navy,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 2,
-                      ),
-                    ),
-                    const Spacer(),
-                    GestureDetector(
-                      onTap: () => Navigator.of(sheetContext).pop(),
-                      child: const Icon(
-                        Icons.close_rounded,
-                        color: _C.navy,
-                        size: 24,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _storeRow(
-                  'COINS',
-                  'assets/ui/icon_ico_coin.png',
-                  '1,250',
-                  3.99,
-                ),
-                const SizedBox(height: 8),
-                _storeRow('GEMS', 'assets/ui/icon_ico_gem.png', '112', 2.99),
-              ],
-            ),
-          ),
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr('STORE')),
+        content: Text(
+          tr('The shop is not available yet. Earn coins by playing matches.'),
         ),
-      ),
-    );
-  }
-
-  Widget _storeRow(String label, String asset, String amount, double price) {
-    final coins = label == 'COINS' ? 1000 : 0;
-    final gems = label == 'GEMS' ? 60 : 0;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.65),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: _C.frostEdge.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        children: [
-          Image.asset(asset, width: 34, height: 34),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tr(label),
-                  style: const TextStyle(
-                    color: _C.navy,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1,
-                  ),
-                ),
-                Text(
-                  'x$amount',
-                  style: TextStyle(
-                    color: _C.navy.withValues(alpha: 0.6),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(
-            width: 92,
-            child: _PressButton(
-              onTap: () async {
-                Navigator.of(context).pop();
-                final ok = await adService.showRewardedAd(
-                  rewardType: label == 'COINS' ? 'coins' : 'gems',
-                );
-                if (!ok) return;
-                PlayerProfile.instance.addCoins(coins);
-                PlayerProfile.instance.addGems(gems);
-                _showMessage('${tr(label)}: ${tr('reward earned')}');
-              },
-              height: 38,
-              depth: 5,
-              radius: 12,
-              faceColors: const [_C.green, _C.greenDeep],
-              edgeColor: _C.greenEdge,
-              child: Text(
-                tr('WATCH AD'),
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(tr('Close')),
           ),
         ],
       ),

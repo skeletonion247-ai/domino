@@ -25,7 +25,6 @@ import '../widgets/score_fly.dart';
 import '../widgets/score_header.dart';
 import '../widgets/sprite_domino_tile.dart';
 import '../services/account_service.dart';
-import '../services/ad_service.dart';
 import '../services/player_profile.dart';
 import 'game_screen.dart' show FeltTable;
 
@@ -843,18 +842,6 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     );
   }
 
-  Future<void> _watchAd(String rewardType) async {
-    final ok = await adService.showRewardedAd(rewardType: rewardType);
-    if (!ok) return;
-    _ensureConnected()
-        .then((_) {
-          _send({'type': 'ad_reward', 'rewardType': rewardType});
-        })
-        .catchError((error) {
-          _connectionFailed(error);
-        });
-  }
-
   Offset? _centreOf(GlobalKey key) {
     final box = key.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return null;
@@ -1531,34 +1518,6 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                         Text(
                           '${tr('Coins:')} $_coins   ${tr('Gems:')} $_gems',
                           style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _MiniButton(
-                                '${tr('AD')} +50 ${tr('COINS')}',
-                                () => _watchAd('coins'),
-                                const [
-                                  ArcadeColors.green,
-                                  ArcadeColors.greenDeep,
-                                ],
-                                ArcadeColors.greenEdge,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _MiniButton(
-                                '${tr('AD')} +5 ${tr('GEMS')}',
-                                () => _watchAd('gems'),
-                                const [
-                                  ArcadeColors.aqua,
-                                  ArcadeColors.aquaDeep,
-                                ],
-                                const Color(0xFF0B6B5C),
-                              ),
-                            ),
-                          ],
                         ),
                         const SizedBox(height: 8),
                         SizedBox(

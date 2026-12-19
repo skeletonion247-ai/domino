@@ -902,7 +902,7 @@ tick(); setInterval(tick, 5000);
           _wallet(client);
           break;
         case 'ad_reward':
-          _adReward(client, message);
+          client.sendError('Rewarded ads are currently unavailable.');
           break;
         case 'settings_get':
           _settingsGet(client);
@@ -1498,28 +1498,6 @@ tick(); setInterval(tick, 5000);
     client.send({'type': 'wallet', 'coins': coins, 'gems': gems});
   }
 
-  void _adReward(Client client, Map<String, dynamic> message) {
-    if (client.userId == null) throw 'Login required.';
-    final type = (message['rewardType'] as String?) ?? 'coins';
-    db.execute(
-      'INSERT INTO ad_rewards(user_id, reward_type, created_at) VALUES (?,?,?)',
-      [client.userId, type, DateTime.now().toIso8601String()],
-    );
-    db.execute(
-        'INSERT OR IGNORE INTO wallet(user_id) VALUES (?)', [client.userId]);
-    if (type == 'coins') {
-      db.execute('UPDATE wallet SET coins = coins + 50 WHERE user_id = ?',
-          [client.userId]);
-    } else if (type == 'gems') {
-      db.execute('UPDATE wallet SET gems = gems + 5 WHERE user_id = ?',
-          [client.userId]);
-    } else if (type == 'continue') {
-      db.execute('UPDATE wallet SET coins = coins + 10 WHERE user_id = ?',
-          [client.userId]);
-    }
-    _wallet(client);
-  }
-
   void _settingsGet(Client client) {
     if (client.userId == null) throw 'Login required.';
     db.execute(
@@ -1706,21 +1684,17 @@ tick(); setInterval(tick, 5000);
       client.send({'type': 'progress_merged', 'ok': false});
       return;
     }
-    final games = ((message['games'] as num?)?.toInt() ?? 0)
-        .clamp(0, 100000)
-        .toInt();
-    final wins = ((message['wins'] as num?)?.toInt() ?? 0)
-        .clamp(0, games)
-        .toInt();
+    final games =
+        ((message['games'] as num?)?.toInt() ?? 0).clamp(0, 100000).toInt();
+    final wins =
+        ((message['wins'] as num?)?.toInt() ?? 0).clamp(0, games).toInt();
     final losses = ((message['losses'] as num?)?.toInt() ?? 0)
         .clamp(0, games - wins)
         .toInt();
-    final xpGain = ((message['xp'] as num?)?.toInt() ?? 0)
-        .clamp(0, 500000)
-        .toInt();
-    final coinGain = ((message['coins'] as num?)?.toInt() ?? 0)
-        .clamp(0, 500000)
-        .toInt();
+    final xpGain =
+        ((message['xp'] as num?)?.toInt() ?? 0).clamp(0, 500000).toInt();
+    final coinGain =
+        ((message['coins'] as num?)?.toInt() ?? 0).clamp(0, 500000).toInt();
 
     if (games > 0) {
       db.execute('''
