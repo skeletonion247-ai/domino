@@ -14,6 +14,7 @@ import '../services/account_service.dart';
 import '../services/player_profile.dart';
 import '../widgets/level_avatar.dart';
 import '../widgets/sprite_domino_tile.dart';
+import '../widgets/store_dialog.dart';
 import 'game_screen.dart';
 import 'matchmaking_screen.dart';
 import 'menu_pages.dart';
@@ -125,21 +126,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
   }
 
   void _openStore() {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(tr('STORE')),
-        content: Text(
-          tr('The shop is not available yet. Earn coins by playing matches.'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(tr('Close')),
-          ),
-        ],
-      ),
-    );
+    showDialog<void>(context: context, builder: (_) => const StoreDialog());
   }
 
   @override

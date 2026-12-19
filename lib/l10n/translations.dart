@@ -67,6 +67,21 @@ const Map<String, String> _ar = <String, String>{
   'LEADERBOARD': 'لوحة المتصدرين',
   'SEASON 1 LEADERBOARD': 'ترتيب الموسم 1',
   'STORE': 'المتجر',
+  'WATCH AD': 'شاهد الإعلان',
+  'Watch a short ad to get coins': 'شاهد إعلاناً قصيراً للحصول على عملات',
+  'Watch a short ad to get gems': 'شاهد إعلاناً قصيراً للحصول على أحجار كريمة',
+  'Reward added!': 'تمت إضافة المكافأة!',
+  'Ads are only available in the Android app.':
+      'الإعلانات متاحة فقط في تطبيق أندرويد.',
+  'The ad could not be completed. Try again later.':
+      'تعذر إكمال الإعلان. حاول مرة أخرى لاحقاً.',
+  'Reward not confirmed. Try again.': 'لم يتم تأكيد المكافأة. حاول مرة أخرى.',
+  'Daily ad reward limit reached.':
+      'تم الوصول إلى الحد اليومي لمكافآت الإعلانات.',
+  'Free rewards reset every day.': 'تتجدد المكافآت المجانية كل يوم.',
+  'Left today': 'المتبقي اليوم',
+  'No connection to the game server.': 'لا يوجد اتصال بخادم اللعبة.',
+  'No response from the server.': 'لا يوجد رد من الخادم.',
   'AVATAR': 'الصورة الرمزية',
   'EDIT NAME': 'تعديل الاسم',
   'RECENT MATCHES': 'المباريات الأخيرة',

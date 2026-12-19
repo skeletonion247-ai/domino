@@ -9,6 +9,13 @@ import 'package:domino_server/progression.dart';
 
 const int kTargetScore = 100;
 
+/// Rewarded store ads a single account can claim per day. Client-reported
+/// until AdMob server-side verification (SSV) is enabled, so keep the cap and
+/// the reward amounts small.
+const int kDailyAdRewards = 10;
+const int kAdRewardCoins = 100;
+const int kAdRewardGems = 5;
+
 const List<Map<String, dynamic>> kMissions = [
   {
     'key': 'play3',
@@ -931,7 +938,7 @@ tick(); setInterval(tick, 5000);
           _wallet(client);
           break;
         case 'ad_reward':
-          client.sendError('Rewarded ads are currently unavailable.');
+          _adReward(client, message);
           break;
         case 'settings_get':
           _settingsGet(client);
@@ -1596,6 +1603,57 @@ tick(); setInterval(tick, 5000);
     );
 
     _profileGet(client);
+  }
+
+  void _adReward(Client client, Map<String, dynamic> message) {
+    final type = (message['rewardType'] as String?) ?? 'coins';
+    if (type != 'coins' && type != 'gems') throw 'Bad reward type.';
+    if (client.userId == null) {
+      // Guests have no account wallet; the client keeps the reward locally.
+      client.send({
+        'type': 'ad_reward',
+        'ok': true,
+        'guest': true,
+        'rewardType': type,
+      });
+      return;
+    }
+    final today = db.select(
+      "SELECT COUNT(*) AS n FROM ad_rewards "
+      "WHERE user_id = ? AND created_at >= date('now')",
+      [client.userId],
+    );
+    final used = today.isEmpty ? 0 : (today.first['n'] as num).toInt();
+    if (used >= kDailyAdRewards) {
+      client.send({
+        'type': 'ad_reward',
+        'ok': false,
+        'message': 'Daily ad reward limit reached.',
+      });
+      return;
+    }
+    final coins = type == 'coins' ? kAdRewardCoins : 0;
+    final gems = type == 'gems' ? kAdRewardGems : 0;
+    db.execute(
+      'INSERT INTO ad_rewards(user_id, reward_type, created_at) '
+      'VALUES (?,?,?)',
+      [client.userId, type, DateTime.now().toIso8601String()],
+    );
+    db.execute('INSERT OR IGNORE INTO wallet(user_id) VALUES (?)', [
+      client.userId,
+    ]);
+    db.execute(
+      'UPDATE wallet SET coins = coins + ?, gems = gems + ? WHERE user_id = ?',
+      [coins, gems, client.userId],
+    );
+    client.send({
+      'type': 'ad_reward',
+      'ok': true,
+      'rewardType': type,
+      'coins': coins,
+      'gems': gems,
+    });
+    _wallet(client);
   }
 
   void _wallet(Client client) {

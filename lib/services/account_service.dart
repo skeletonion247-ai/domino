@@ -64,6 +64,7 @@ class AccountService extends ChangeNotifier {
   List<Map<String, dynamic>> leaderboard = [];
   List<Map<String, dynamic>> missions = [];
   List<Map<String, dynamic>> friends = [];
+  Completer<Map<String, dynamic>?>? _adRewardCompleter;
 
   /// When false, [connect] does nothing. Widget tests switch this off so the
   /// suite never opens a real socket (which leaves a pending connect timer).
@@ -242,8 +243,18 @@ class AccountService extends ChangeNotifier {
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
         break;
+      case 'ad_reward':
+        final pending = _adRewardCompleter;
+        _adRewardCompleter = null;
+        if (pending != null && !pending.isCompleted) pending.complete(m);
+        break;
       case 'error':
         error = m['message']?.toString();
+        final pendingAd = _adRewardCompleter;
+        if (pendingAd != null && !pendingAd.isCompleted) {
+          _adRewardCompleter = null;
+          pendingAd.complete({'ok': false, 'message': error});
+        }
         if (error == 'Session expired.') {
           token = null;
           userId = null;
@@ -298,6 +309,39 @@ class AccountService extends ChangeNotifier {
   }
 
   void requestWallet() => _send({'type': 'wallet'});
+
+  /// Asks the server to credit a store reward after the player watched a
+  /// rewarded ad. Self-reported until AdMob server-side verification is
+  /// enabled, so the server enforces a strict daily cap.
+  Future<Map<String, dynamic>?> claimAdReward(String rewardType) async {
+    await loadSession();
+    if (userId == null) return null;
+    if (_channel == null) {
+      await connect();
+    } else if (!connected) {
+      // connect() is in flight; wait until it sent identify + login_token so
+      // the reward is credited to the account instead of a guest socket.
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (!connected && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
+    if (_channel == null) {
+      return {'ok': false, 'message': 'No connection to the game server.'};
+    }
+    final completer = Completer<Map<String, dynamic>?>();
+    _adRewardCompleter = completer;
+    _send({'type': 'ad_reward', 'rewardType': rewardType});
+    return completer.future.timeout(
+      const Duration(seconds: 10),
+      onTimeout: () {
+        if (identical(_adRewardCompleter, completer)) {
+          _adRewardCompleter = null;
+        }
+        return {'ok': false, 'message': 'No response from the server.'};
+      },
+    );
+  }
 
   void requestSettings() => _send({'type': 'settings_get'});
 

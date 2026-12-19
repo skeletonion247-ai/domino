@@ -104,6 +104,38 @@ class PlayerProfile extends ChangeNotifier {
   int xp = 0;
   int coins = 0;
   int gems = 0;
+
+  /// Rewarded-ad rewards a guest device can claim per day (the server enforces
+  /// the same cap for logged-in accounts).
+  static const int kDailyAdRewards = 10;
+  String adRewardDay = '';
+  int adRewardsUsedToday = 0;
+
+  String get _todayKey {
+    final n = DateTime.now();
+    return '${n.year}-${n.month}-${n.day}';
+  }
+
+  /// Guest devices keep the count locally; logged-in accounts use the server.
+  int get adRewardsLeftToday {
+    if (adRewardDay != _todayKey) return kDailyAdRewards;
+    return (kDailyAdRewards - adRewardsUsedToday).clamp(0, kDailyAdRewards);
+  }
+
+  void recordGuestAdReward() {
+    final today = _todayKey;
+    if (adRewardDay != today) {
+      adRewardDay = today;
+      adRewardsUsedToday = 0;
+    }
+    adRewardsUsedToday += 1;
+    final p = _prefs;
+    if (p != null) {
+      unawaited(p.setString('profile.adRewardDay', adRewardDay));
+      unawaited(p.setInt('profile.adRewardsUsed', adRewardsUsedToday));
+    }
+    notifyListeners();
+  }
   int wins = 0;
   int losses = 0;
   int streak = 0;
@@ -201,6 +233,9 @@ class PlayerProfile extends ChangeNotifier {
     xp = p.getInt('profile.xp') ?? xp;
     coins = p.getInt('profile.coins') ?? coins;
     gems = p.getInt('profile.gems') ?? gems;
+    adRewardDay = p.getString('profile.adRewardDay') ?? adRewardDay;
+    adRewardsUsedToday =
+        p.getInt('profile.adRewardsUsed') ?? adRewardsUsedToday;
     wins = p.getInt('profile.wins') ?? wins;
     losses = p.getInt('profile.losses') ?? losses;
     pendingGames = p.getInt('profile.pendingGames') ?? pendingGames;
