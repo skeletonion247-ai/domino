@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'services/account_service.dart';
+import 'services/ad_service.dart';
 import 'services/audio_service.dart';
 import 'services/language_service.dart';
 import 'services/player_profile.dart';
@@ -17,6 +20,7 @@ Future<void> main() async {
   // Audio is started after the UI is up; web browsers block audio until the
   // first user gesture, so this must never block startup.
   AudioService.instance.init();
+  unawaited(adService.init());
 }
 
 class DominoApp extends StatelessWidget {
@@ -53,4 +57,5 @@ class DominoApp extends StatelessWidget {
     );
   }
 }
+
 // test

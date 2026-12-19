@@ -258,6 +258,7 @@ const Map<String, String> _ar = <String, String>{
   'ONLINE': 'أونلاين',
   'Guest account — no saved stats yet':
       'حساب ضيف — لا توجد إحصائيات محفوظة بعد',
+  'Watch the full ad to play again.': 'شاهد الإعلان كاملاً للعب مرة أخرى.',
 
   // Game widgets
   'Place the first tile': 'ضع أول قطعة',

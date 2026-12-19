@@ -4,6 +4,13 @@
         android:label="Dominoes DZ"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- AdMob App ID (Dominoes DZ). -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="ca-app-pub-7982538022248076~7267495664"/>
+        <!-- Sample AdMob App ID used only if the meta-data above is absent:
+             ca-app-pub-3940256099942544~3347511713 -->
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

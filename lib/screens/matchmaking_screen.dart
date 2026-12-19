@@ -1,4 +1,6 @@
 import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -25,6 +27,7 @@ import '../widgets/score_fly.dart';
 import '../widgets/score_header.dart';
 import '../widgets/sprite_domino_tile.dart';
 import '../services/account_service.dart';
+import '../services/ad_service.dart';
 import '../services/player_profile.dart';
 import 'game_screen.dart' show FeltTable;
 
@@ -531,6 +534,42 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     });
   }
 
+  /// Rewarded-ad gate for starting another online match.
+  Future<void> _rematch() async {
+    if (!kIsWeb) {
+      final ok = await adService.showRewardedAd(rewardType: 'rematch');
+      if (!ok) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(tr('Watch the full ad to play again.'))),
+          );
+        }
+        return;
+      }
+    }
+    if (!mounted) return;
+    // Leave the finished room, reset the table and rejoin the queue.
+    _send({'type': 'quit'});
+    setState(() {
+      _state = null;
+      _phase = 'ready';
+      _resultRecorded = false;
+      _resultDialogShown = false;
+      _selected = null;
+      _selectedFromRect = null;
+      _localHand = null;
+      _animating = false;
+      _revealing = false;
+      _stagedTile = null;
+      _stagedSeats = List<bool>.filled(4, false);
+      _scaleCeiling = null;
+      _queuePlayers = const [];
+      _secondsRemaining = 20;
+      _error = null;
+    });
+    _joinQueue();
+  }
+
   void _showResultDialog(Map<String, dynamic> message) {
     if (_resultDialogShown) return;
     final scores = message['scores'] as List?;
@@ -554,7 +593,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
         targetScore: 100,
         onPrimary: () {
           Navigator.pop(ctx);
-          _leave();
+          _rematch();
         },
         onMenu: () {
           Navigator.pop(ctx);

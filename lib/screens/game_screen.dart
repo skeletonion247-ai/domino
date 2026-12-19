@@ -1,4 +1,6 @@
 import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -10,6 +12,7 @@ import '../models/domino_tile.dart';
 import '../models/game_state.dart';
 import '../models/player.dart';
 import '../services/account_service.dart';
+import '../services/ad_service.dart';
 import '../services/audio_service.dart';
 import '../services/player_profile.dart';
 import '../services/practice_session.dart';
@@ -1122,15 +1125,6 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     _playReveal(() {
       if (!mounted) return;
       if (gameOver) {
-        if (widget.autoPlay) {
-          _botTimer = Timer(const Duration(milliseconds: 700), () {
-            if (!mounted) return;
-            _dealGame();
-            setState(() {});
-            _scheduleBots();
-          });
-          return;
-        }
         _showHandOver(winningTeam, points);
         return;
       }
@@ -1284,6 +1278,18 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     return total;
   }
 
+  /// Rewarded-ad gate for starting another practice match.
+  Future<bool> _adGateForRematch() async {
+    if (kIsWeb) return true; // Website has no AdMob.
+    final ok = await adService.showRewardedAd(rewardType: 'rematch');
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('Watch the full ad to play again.'))),
+      );
+    }
+    return ok;
+  }
+
   void _showHandOver(int winningTeam, int points) {
     final isWin = winningTeam == 0;
     final isGameOver =
@@ -1299,9 +1305,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         team1Score: _team1Score,
         team2Score: _team2Score,
         targetScore: _targetScore,
-        onPrimary: () {
+        onPrimary: () async {
           Navigator.pop(ctx);
           if (isGameOver) {
+            if (!await _adGateForRematch()) return;
+            if (!mounted) return;
             Navigator.pushReplacement(
               context,
               MaterialPageRoute(
