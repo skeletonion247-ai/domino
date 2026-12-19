@@ -10,7 +10,10 @@ dependencies:
   audioplayers: ^6.8.1
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   shared_preferences: ^2.5.6
+  web: ^1.1.1
   web_socket_channel: ^3.0.1
 
 dev_dependencies:
@@ -24,3 +27,6 @@ flutter:
     - assets/ui/
     - assets/tiles/
     - assets/audio/
+    - assets/avatars/
+    - assets/frames/
+    - assets/frames/user_added/

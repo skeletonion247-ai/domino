@@ -3,11 +3,15 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../game/ai_player.dart';
 import '../game/domino_set.dart';
+import '../l10n/translations.dart';
 import '../models/domino_tile.dart';
 import '../models/game_state.dart';
 import '../models/player.dart';
+import '../services/account_service.dart';
 import '../services/audio_service.dart';
+import '../services/player_profile.dart';
 import '../services/practice_session.dart';
 import '../widgets/brick_throw.dart';
 import '../widgets/emote_burst.dart';
@@ -18,6 +22,7 @@ import '../widgets/hand_reveal.dart';
 import '../widgets/leave_game_dialog.dart';
 import '../widgets/opponent_seat.dart';
 import '../widgets/player_rack.dart';
+import '../widgets/player_stats_dialog.dart';
 import '../widgets/score_fly.dart';
 import '../widgets/score_header.dart';
 import '../widgets/sprite_domino_tile.dart';
@@ -33,8 +38,7 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<GameScreen>
-    with TickerProviderStateMixin {
+class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   static const int _targetScore = 100;
   static const double _turnSeconds = 20;
 
@@ -58,6 +62,7 @@ class _GameScreenState extends State<GameScreen>
   bool _animating = false;
   final List<GlobalKey> _seatKeys = List.generate(4, (_) => GlobalKey());
   DominoTile? _selected;
+  DominoTile? _stagedTile;
   Rect? _selectedFromRect;
   DominoTile? _dragTile;
 
@@ -72,6 +77,17 @@ class _GameScreenState extends State<GameScreen>
   bool _handOver = false;
   bool _quitting = false;
 
+  /// How the previous hand ended. A normal win gives the winner a free opening
+  /// (any tile) next hand; a draw/block hands the opening back to the 6-6
+  /// owner, exactly like the first hand of the match.
+  bool _lastHandBlocked = false;
+  int _lastWinnerSeat = 0;
+
+  /// Guards against crediting the same practice match twice.
+  bool _matchRecorded = false;
+
+  bool get _boardEmpty => _board.isEmpty;
+
   late final List<DominoTile> _hand;
 
   /// Vertical run length for each line of the practice snake. Both start at
@@ -79,6 +95,7 @@ class _GameScreenState extends State<GameScreen>
   /// They never change back mid-hand.
   double _topRun = 3;
   double _bottomRun = 3;
+  double? _scaleCeiling;
 
   late final List<PlacedTile> _board;
 
@@ -102,13 +119,15 @@ class _GameScreenState extends State<GameScreen>
       _current = saved.current;
       _consecutivePasses = saved.consecutivePasses;
       _handOver = saved.handOver;
+      _lastHandBlocked = saved.lastHandBlocked;
+      _lastWinnerSeat = saved.lastWinnerSeat;
       _topRun = saved.topRun;
       _bottomRun = saved.bottomRun;
       if (_handOver) {
         if (_team1Score >= _targetScore || _team2Score >= _targetScore) {
           _dealGame();
         } else {
-          _dealHand();
+          _dealHand(autoSixSix: _lastHandBlocked, starter: _lastWinnerSeat);
         }
       }
     } else {
@@ -159,6 +178,8 @@ class _GameScreenState extends State<GameScreen>
         ..current = _current
         ..consecutivePasses = _consecutivePasses
         ..handOver = _handOver
+        ..lastHandBlocked = _lastHandBlocked
+        ..lastWinnerSeat = _lastWinnerSeat
         ..topRun = _topRun
         ..bottomRun = _bottomRun;
     }
@@ -216,6 +237,15 @@ class _GameScreenState extends State<GameScreen>
     _turnStart = DateTime.now();
 
     if (_current == 0) {
+      if (_boardEmpty) {
+        if (_hand.isEmpty) {
+          _registerPass();
+        } else {
+          final tile = _hand.first;
+          _startPlay(tile, 'right', _rackTileRect(tile));
+        }
+        return;
+      }
       final moves = _hand.where((t) {
         final (l, r) = _openEnds();
         return t.matches(l) || t.matches(r);
@@ -234,17 +264,23 @@ class _GameScreenState extends State<GameScreen>
     }
   }
 
-  /// Item A — real match setup: shuffle the 28 tiles, deal 7 to each player
-  /// (no boneyard), then the 6-6 owner plays it automatically.
-  /// Item A — a fresh match: reset the score, then deal the first hand.
+  /// A fresh match: reset the score, then deal the first hand. The opening
+  /// hand always starts with the 6-6, played automatically.
   void _dealGame() {
     _team1Score = 0;
     _team2Score = 0;
-    _dealHand();
+    _lastHandBlocked = false;
+    _lastWinnerSeat = 0;
+    _matchRecorded = false;
+    _dealHand(autoSixSix: true);
   }
 
-  /// Deals one hand: shuffle 28, 7 each (no boneyard), 6-6 owner auto-plays.
-  void _dealHand() {
+  /// Deals one hand: shuffle 28, 7 each (no boneyard).
+  ///
+  /// [autoSixSix] `true` means the 6-6 owner opens and the tile is placed
+  /// automatically (first hand of a match, or the hand after a draw).
+  /// `false` gives the opening to [starter] with a free choice of any tile.
+  void _dealHand({bool autoSixSix = true, int starter = 0}) {
     final tiles = createDoubleSixSet();
     shuffleTiles(tiles);
 
@@ -264,32 +300,45 @@ class _GameScreenState extends State<GameScreen>
     _consecutivePasses = 0;
     _handOver = false;
     _selected = null;
+    _stagedTile = null;
     _dragTile = null;
     _animating = false;
 
-    final hands = [_hand, _players[1].hand, _players[2].hand, _players[3].hand];
-    for (var i = 0; i < hands.length; i++) {
-      final index = hands[i].indexWhere(
-        (tile) => tile.isDouble && tile.top == 6,
-      );
-      if (index >= 0) {
-        final sixSix = hands[i].removeAt(index);
-        _board.add(PlacedTile(sixSix, 'center', 6));
-        _current = (i + 1) % 4;
-        break;
+    _current = starter % 4;
+    if (autoSixSix) {
+      final hands = [
+        _hand,
+        _players[1].hand,
+        _players[2].hand,
+        _players[3].hand,
+      ];
+      for (var i = 0; i < hands.length; i++) {
+        final index = hands[i].indexWhere(
+          (tile) => tile.isDouble && tile.top == 6,
+        );
+        if (index >= 0) {
+          final sixSix = hands[i].removeAt(index);
+          _board.add(PlacedTile(sixSix, 'center', 6));
+          _current = (i + 1) % 4;
+          break;
+        }
       }
     }
 
     _topRun = 3;
     _bottomRun = 3;
+    _scaleCeiling = null;
     _turnStart = DateTime.now();
     _turnIndex = -1;
     _turnProgress.value = 1;
   }
 
   /// Starts the next hand of the same match, keeping the scores.
+  ///
+  /// After a normal win the winning player opens with any tile. After a draw
+  /// (blocked hand) the 6-6 owner opens and it is played automatically again.
   void _startNextHand() {
-    _dealHand();
+    _dealHand(autoSixSix: _lastHandBlocked, starter: _lastWinnerSeat);
     setState(() {});
     _scheduleBots();
   }
@@ -299,6 +348,14 @@ class _GameScreenState extends State<GameScreen>
   /// extra tile fits without shrinking the tiles or overlapping anything.
   /// Top and bottom are decided independently and each switch is one-way, so
   /// the snake cannot keep reshaping move after move.
+  void _noteScale(double scale) {
+    if (!mounted) return;
+    final ceiling = _scaleCeiling;
+    if (ceiling == null || scale < ceiling - 0.0005) {
+      setState(() => _scaleCeiling = scale);
+    }
+  }
+
   void _maybeGrowVerticalRuns() {
     if (_topRun == 4 && _bottomRun == 4) return;
     final box = _boardKey.currentContext?.findRenderObject() as RenderBox?;
@@ -335,6 +392,8 @@ class _GameScreenState extends State<GameScreen>
 
   Set<DominoTile> get _playable {
     if (_handOver || _animating || _current != 0) return {};
+    // Free opening (winner starts the hand): every tile may be played.
+    if (_boardEmpty) return _hand.toSet();
     final (left, right) = _openEnds();
     return _hand.where((t) => t.matches(left) || t.matches(right)).toSet();
   }
@@ -345,9 +404,20 @@ class _GameScreenState extends State<GameScreen>
   }
 
   void _playHuman(DominoTile tile, Rect? fromRect) {
-    if (_handOver || _animating || _current != 0) return;
+    if (_handOver || _animating) return;
+    if (_current != 0) {
+      AudioService.instance.playClick();
+      setState(() => _stagedTile = _stagedTile == tile ? null : tile);
+      return;
+    }
     if (_selected == tile) {
       setState(() => _selected = null);
+      return;
+    }
+    // Free opening: the first tile goes straight to the centre.
+    if (_boardEmpty) {
+      AudioService.instance.playClick();
+      _startPlay(tile, 'right', fromRect);
       return;
     }
     final ends = _endsFor(tile);
@@ -371,16 +441,25 @@ class _GameScreenState extends State<GameScreen>
 
   void _onDropTile(DominoTile tile, String side, Offset dropPoint) {
     if (_handOver || _animating || _current != 0) return;
-    final ends = _endsFor(tile);
-    if (side == 'left' ? !ends.left : !ends.right) return;
+    if (!_boardEmpty) {
+      final ends = _endsFor(tile);
+      if (side == 'left' ? !ends.left : !ends.right) return;
+    }
     setState(() => _selected = null);
     _startPlay(tile, side, Rect.fromLTWH(dropPoint.dx, dropPoint.dy, 40, 88));
   }
 
   void _startPlay(DominoTile tile, String side, Rect? fromRect) {
     if (_handOver || _animating || _current != 0) return;
-    final (left, right) = _openEnds();
-    final connected = side == 'left' ? left : right;
+    final int connected;
+    if (_boardEmpty) {
+      // Free opening: any tile can be the first one, placed at the centre.
+      side = 'right';
+      connected = tile.top;
+    } else {
+      final (left, right) = _openEnds();
+      connected = side == 'left' ? left : right;
+    }
 
     final target = _boardTargetRect(tile, side, connected);
     if (fromRect == null || target == null) {
@@ -401,6 +480,7 @@ class _GameScreenState extends State<GameScreen>
   void _commitPlay(DominoTile tile, String side, int connected) {
     setState(() {
       _hand.remove(tile);
+      _stagedTile = null;
       _board.add(PlacedTile(tile, side, connected));
       _current = 1;
       _consecutivePasses = 0;
@@ -440,6 +520,7 @@ class _GameScreenState extends State<GameScreen>
       topRun: _topRun,
       bottomRun: _bottomRun,
       rotated: size.width > size.height,
+      maxScale: _scaleCeiling,
     );
     final bounds = layout.bounds;
     final scale = layout.scale;
@@ -593,6 +674,7 @@ class _GameScreenState extends State<GameScreen>
       topRun: _topRun,
       bottomRun: _bottomRun,
       rotated: size.width > size.height,
+      maxScale: _scaleCeiling,
     );
     final next = computeLayout(
       sim,
@@ -602,6 +684,7 @@ class _GameScreenState extends State<GameScreen>
       topRun: _topRun,
       bottomRun: _bottomRun,
       rotated: size.width > size.height,
+      maxScale: _scaleCeiling,
     );
 
     final endTile = side == 'left' ? _leftEndTile : _rightEndTile;
@@ -629,10 +712,7 @@ class _GameScreenState extends State<GameScreen>
     final center = curEnd.offset + delta;
 
     final anchor = boardOrigin(size, cur.bounds);
-    final localCenter = Offset(
-      anchor.dx + center.dx,
-      anchor.dy + center.dy,
-    );
+    final localCenter = Offset(anchor.dx + center.dx, anchor.dy + center.dy);
 
     final horizontal = nextNew.horizontal;
     final w = (horizontal ? 130.0 : 60.0) * cur.scale;
@@ -652,6 +732,8 @@ class _GameScreenState extends State<GameScreen>
     final tile = _dragTile ?? _selected;
     if (tile == null) return const [];
     if (_current != 0 || _handOver || _animating) return const [];
+    // Free opening has no ends to aim at; tap/drop plays the tile directly.
+    if (_boardEmpty) return const [];
 
     final rects = _placementRectsFor(tile);
     return [
@@ -674,7 +756,9 @@ class _GameScreenState extends State<GameScreen>
   Widget _endTarget(String side, Rect boardRect) {
     final rect = _tableRect(boardRect);
     const touch = 16.0; // bigger tap area, the marker itself stays in the slot
-    const inset = 4.0; // keeps the border off the neighbouring tiles
+    final short = rect.shortestSide;
+    final inset =
+        short * 0.02; // proportional so it matches the tile at any zoom
     return Positioned.fromRect(
       rect: rect.inflate(touch),
       child: DragTarget<DominoTile>(
@@ -691,24 +775,26 @@ class _GameScreenState extends State<GameScreen>
             child: Padding(
               padding: const EdgeInsets.all(touch),
               child: Padding(
-                padding: const EdgeInsets.all(inset),
+                padding: EdgeInsets.all(inset),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 120),
                   decoration: BoxDecoration(
                     color: hover
                         ? const Color(0xFFFFD700).withValues(alpha: 0.35)
                         : const Color(0xFF0A2518).withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(
+                      (short * 0.18).clamp(3.0, 10.0),
+                    ),
                     border: Border.all(
                       color: const Color(0xFFFFD700).withValues(alpha: 0.85),
-                      width: 1.6,
+                      width: (short * 0.04).clamp(1.2, 2.0),
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFFFFD700).withValues(
-                          alpha: hover ? 0.35 : 0.18,
-                        ),
-                        blurRadius: 6,
+                        color: const Color(
+                          0xFFFFD700,
+                        ).withValues(alpha: hover ? 0.35 : 0.18),
+                        blurRadius: (short * 0.14).clamp(2.0, 8.0),
                       ),
                     ],
                   ),
@@ -716,7 +802,7 @@ class _GameScreenState extends State<GameScreen>
                     child: Icon(
                       Icons.add_rounded,
                       color: const Color(0xFFFFD700),
-                      size: (rect.shortestSide * 0.45).clamp(14.0, 24.0),
+                      size: (short * 0.42).clamp(7.0, 24.0),
                     ),
                   ),
                 ),
@@ -734,6 +820,11 @@ class _GameScreenState extends State<GameScreen>
     return box.localToGlobal(box.size.center(Offset.zero));
   }
 
+  void _showBotStats(int index) {
+    final player = _players[index];
+    showPlayerStats(context, PlayerStatsData.bot(player.name, player.team));
+  }
+
   Future<void> _openEmotes() async {
     final origin = _centreOf(_rackAvatarKey) ?? _rectOf(_rackKey)?.center;
     if (origin == null) return;
@@ -742,7 +833,7 @@ class _GameScreenState extends State<GameScreen>
     if (choice == 'brick') {
       _throwBrick();
     } else {
-      final text = choice == 'laugh' ? 'HA HA HA' : 'GG WP';
+      final text = tr(choice == 'laugh' ? 'HA HA HA' : 'GG WP');
       _emoteBurst?.dispose();
       _emoteBurst = EmoteBurst.play(
         context: context,
@@ -823,6 +914,15 @@ class _GameScreenState extends State<GameScreen>
 
   void _playAutoHuman() {
     if (!mounted || _handOver || _animating || _current != 0) return;
+    if (_boardEmpty) {
+      if (_hand.isEmpty) {
+        _registerPass();
+        return;
+      }
+      final tile = _hand.first;
+      _startPlay(tile, 'right', _rackTileRect(tile));
+      return;
+    }
     final (left, right) = _openEnds();
     for (final tile in _hand) {
       final side = tile.matches(left)
@@ -864,6 +964,18 @@ class _GameScreenState extends State<GameScreen>
   void _playBot() {
     if (!mounted || _handOver || _current == 0) return;
     final player = _players[_current];
+    // Free opening (bot won the previous hand): it may lead with any tile.
+    if (_boardEmpty) {
+      final tile =
+          AiPlayer.chooseMove(player.hand, const [], true) ??
+          (player.hand.isEmpty ? null : player.hand.first);
+      if (tile == null) {
+        _registerPass();
+        return;
+      }
+      _flyBotTile(_current, tile, 'right', tile.top);
+      return;
+    }
     final (left, right) = _openEnds();
 
     DominoTile? move;
@@ -921,7 +1033,7 @@ class _GameScreenState extends State<GameScreen>
       });
       _maybeGrowVerticalRuns();
       if (player.hand.isEmpty) {
-        _endHand(player.team);
+        _endHand(seat);
         return;
       }
       _scheduleBots();
@@ -960,6 +1072,8 @@ class _GameScreenState extends State<GameScreen>
   /// Blocked hand: the team with the fewest pips wins and scores the other
   /// team's pips.
   void _endBlocked() {
+    // A draw/block: the next hand goes back to the 6-6 opening.
+    _lastHandBlocked = true;
     final pips0 = _teamPips(0);
     final pips1 = _teamPips(1);
     final winningTeam = pips0 <= pips1 ? 0 : 1;
@@ -967,7 +1081,12 @@ class _GameScreenState extends State<GameScreen>
     _finishHand(winningTeam, points);
   }
 
-  void _endHand(int winningTeam) {
+  /// [seat] is the player who emptied their hand. That player opens the next
+  /// hand and may choose any tile.
+  void _endHand(int seat) {
+    _lastHandBlocked = false;
+    _lastWinnerSeat = seat;
+    final winningTeam = _players[seat].team;
     final points = _teamPips(1 - winningTeam);
     _finishHand(winningTeam, points);
   }
@@ -978,9 +1097,26 @@ class _GameScreenState extends State<GameScreen>
     _botTimer?.cancel();
     setState(() => _handOver = true);
 
-    final projected =
-        (winningTeam == 0 ? _team1Score : _team2Score) + points;
+    final projected = (winningTeam == 0 ? _team1Score : _team2Score) + points;
     final gameOver = projected >= _targetScore;
+
+    // Practice matches award the same progression as online: XP and coins for
+    // a win or a loss, with a win worth more.
+    if (gameOver && !_matchRecorded) {
+      _matchRecorded = true;
+      final won = winningTeam == 0;
+      final myScore = won ? projected : _team1Score;
+      // Instant local feedback for this device.
+      PlayerProfile.instance.recordMatch(
+        win: won,
+        matchPoints: myScore,
+        guest: AccountService.instance.userId == null,
+      );
+      // A logged-in account also persists the practice result on the server;
+      // the authoritative profile (level/XP/coins) comes back and replaces it.
+      AccountService.instance.recordPracticeResult(win: won, points: myScore);
+    }
+
     // Chips fly to the winner's counter; the score lands when they arrive.
     _playScoreFly(winningTeam, points);
     _playReveal(() {
@@ -1088,19 +1224,14 @@ class _GameScreenState extends State<GameScreen>
       topRun: _topRun,
       bottomRun: _bottomRun,
       rotated: size.width > size.height,
+      maxScale: _scaleCeiling,
     );
     final origin = box.localToGlobal(Offset.zero);
     return [
       for (final p in layout.positions)
         (
           tile: p.tile,
-          center:
-              origin +
-              boardOrigin(
-                size,
-                layout.bounds,
-              ) +
-              p.offset,
+          center: origin + boardOrigin(size, layout.bounds) + p.offset,
           scale: layout.scale * 0.90,
           horizontal: p.horizontal,
           flipped: p.isFlipped,
@@ -1173,7 +1304,9 @@ class _GameScreenState extends State<GameScreen>
           if (isGameOver) {
             Navigator.pushReplacement(
               context,
-              MaterialPageRoute(builder: (_) => const GameScreen()),
+              MaterialPageRoute(
+                builder: (_) => GameScreen(autoPlay: widget.autoPlay),
+              ),
             );
           } else {
             _startNextHand();
@@ -1219,10 +1352,16 @@ class _GameScreenState extends State<GameScreen>
                           if (_current != 0 || _handOver || _animating) {
                             return false;
                           }
+                          // Free opening: any tile can be dropped first.
+                          if (_boardEmpty) return true;
                           final ends = _endsFor(details.data);
                           return ends.left != ends.right;
                         },
                         onAcceptWithDetails: (details) {
+                          if (_boardEmpty) {
+                            _onDropTile(details.data, 'right', details.offset);
+                            return;
+                          }
                           final ends = _endsFor(details.data);
                           _onDropTile(
                             details.data,
@@ -1249,6 +1388,7 @@ class _GameScreenState extends State<GameScreen>
                           turnProgress: _current == 2 ? progress : 1,
                           hideTiles: _revealing,
                           avatarKey: _topAvatarKey,
+                          onAvatarTap: () => _showBotStats(2),
                         ),
                       ),
                     ),
@@ -1268,6 +1408,7 @@ class _GameScreenState extends State<GameScreen>
                             turnProgress: _current == 1 ? progress : 1,
                             direction: Axis.vertical,
                             hideTiles: _revealing,
+                            onAvatarTap: () => _showBotStats(1),
                           ),
                         ),
                       ),
@@ -1288,6 +1429,7 @@ class _GameScreenState extends State<GameScreen>
                             turnProgress: _current == 3 ? progress : 1,
                             direction: Axis.vertical,
                             hideTiles: _revealing,
+                            onAvatarTap: () => _showBotStats(3),
                           ),
                         ),
                       ),
@@ -1307,6 +1449,8 @@ class _GameScreenState extends State<GameScreen>
                                 smart: true,
                                 topRun: _topRun,
                                 bottomRun: _bottomRun,
+                                maxScale: _scaleCeiling,
+                                onScale: _noteScale,
                                 tileBuilder:
                                     (
                                       tile, {
@@ -1353,6 +1497,11 @@ class _GameScreenState extends State<GameScreen>
                 },
                 onAvatarTap: _openEmotes,
                 avatarKey: _rackAvatarKey,
+                playerName: _players.isNotEmpty ? _players[0].name : 'You',
+                team: _players.isNotEmpty ? _players[0].team : 0,
+                level: PlayerProfile.instance.level,
+                stagedTile: _stagedTile,
+                frameAsset: PlayerProfile.instance.frameAsset,
               ),
             ),
           ],

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../l10n/translations.dart';
 import '../services/audio_service.dart';
 import 'emote_picker.dart';
 
@@ -347,8 +348,8 @@ class BrickThrow {
           angle: -0.22 + 0.07 * math.sin(t * 22),
           child: Transform.scale(
             scale: 0.4 + 0.85 * pop,
-            child: const Text(
-              'BONK!',
+            child: Text(
+              tr('BONK!'),
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Color(0xFFFFD84D),

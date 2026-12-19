@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../l10n/translations.dart';
 import '../theme/arcade_ui.dart';
 
 /// Radial emote menu that pops out of [origin] (your avatar).
@@ -152,7 +153,7 @@ class _EmoteWheelState extends State<_EmoteWheel>
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        emote.label,
+                        tr(emote.label),
                         style: const TextStyle(
                           color: ArcadeColors.gold,
                           fontSize: 9,

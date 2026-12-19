@@ -1,10 +1,16 @@
 import 'package:flutter/material.dart';
+
+import '../l10n/translations.dart';
+import '../services/language_service.dart';
 import 'package:flutter/services.dart';
 
 import '../services/account_service.dart';
-import '../services/audio_service.dart';
+import '../services/frame_catalog.dart';
 import '../services/player_profile.dart';
+import '../widgets/auth_dialog.dart';
+import '../widgets/level_avatar.dart';
 import '../widgets/menu_ui.dart';
+import 'frames_page.dart';
 
 // ---------------------------------------------------------------------------
 // Shared bits
@@ -91,11 +97,13 @@ class _RowTile extends StatelessWidget {
       margin: const EdgeInsets.symmetric(vertical: 4),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       decoration: BoxDecoration(
-        color: highlight?.withValues(alpha: 0.10) ??
+        color:
+            highlight?.withValues(alpha: 0.10) ??
             Colors.white.withValues(alpha: 0.65),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: highlight?.withValues(alpha: 0.8) ??
+          color:
+              highlight?.withValues(alpha: 0.8) ??
               MenuColors.frostEdge.withValues(alpha: 0.35),
           width: highlight != null ? 1.5 : 1,
         ),
@@ -132,10 +140,7 @@ class _RowTile extends StatelessWidget {
               ],
             ),
           ),
-          if (trailing != null) ...[
-            const SizedBox(width: 8),
-            trailing!,
-          ],
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         ],
       ),
     );
@@ -175,22 +180,25 @@ class _RanksPageState extends State<RanksPage> {
   Widget build(BuildContext context) {
     final entries = AccountService.instance.leaderboard;
     return MenuScaffold(
-      title: 'RANKS',
+      title: tr('RANKS'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _PageHeader(
-            title: 'SEASON 1 LEADERBOARD',
-            subtitle: 'Live server rankings',
+          _PageHeader(
+            title: tr('SEASON 1 LEADERBOARD'),
+            subtitle: tr('Live server rankings'),
           ),
           const SizedBox(height: 14),
-          const MenuSectionLabel('LEADERBOARD'),
+          MenuSectionLabel(tr('LEADERBOARD')),
           MenuPanel(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
             child: entries.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text('Loading...', style: TextStyle(color: MenuColors.navy)),
+                ? Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      tr('Loading...'),
+                      style: const TextStyle(color: MenuColors.navy),
+                    ),
                   )
                 : Column(
                     children: [
@@ -209,7 +217,8 @@ class _RanksPageState extends State<RanksPage> {
                             ),
                           ),
                           title: entries[i]['username']?.toString() ?? '',
-                          subtitle: 'W ${entries[i]['wins']}  L ${entries[i]['losses']}',
+                          subtitle:
+                              '${tr('W')} ${entries[i]['wins']}  ${tr('L')} ${entries[i]['losses']}',
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -268,7 +277,9 @@ class _MissionsPageState extends State<MissionsPage> {
     setState(() {
       _missions
         ..clear()
-        ..addAll(ms.map((m) => _Mission(
+        ..addAll(
+          ms.map(
+            (m) => _Mission(
               m['key']?.toString() ?? '',
               m['title']?.toString() ?? '',
               m['subtitle']?.toString() ?? '',
@@ -276,7 +287,9 @@ class _MissionsPageState extends State<MissionsPage> {
               (m['target'] as num?)?.toInt() ?? 1,
               (m['reward'] as num?)?.toString() ?? '0',
               claimed: m['claimed'] == true,
-            )));
+            ),
+          ),
+        );
     });
   }
 
@@ -291,23 +304,23 @@ class _MissionsPageState extends State<MissionsPage> {
     if (!m.complete || m.claimed) return;
     AccountService.instance.claimMission(_missions[index].key);
     setState(() => m.claimed = true);
-    _toast(context, 'Claimed ${m.reward} coins');
+    _toast(context, '${tr('Claimed')} ${m.reward} ${tr('coins')}');
   }
 
   @override
   Widget build(BuildContext context) {
     final done = _missions.where((m) => m.complete).length;
     return MenuScaffold(
-      title: 'MISSIONS',
+      title: tr('MISSIONS'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _PageHeader(
-            title: '$done OF ${_missions.length} COMPLETE',
-            subtitle: 'Daily missions reset in 14 hours',
+            title: '$done ${tr('OF')} ${_missions.length} ${tr('COMPLETE')}',
+            subtitle: tr('Daily missions reset in 14 hours'),
           ),
           const SizedBox(height: 14),
-          const MenuSectionLabel('DAILY MISSIONS'),
+          MenuSectionLabel(tr('DAILY MISSIONS')),
           MenuPanel(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
             child: Column(
@@ -330,9 +343,7 @@ class _MissionsPageState extends State<MissionsPage> {
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: MenuColors.frostEdge.withValues(alpha: 0.35),
-        ),
+        border: Border.all(color: MenuColors.frostEdge.withValues(alpha: 0.35)),
       ),
       child: Column(
         children: [
@@ -350,9 +361,7 @@ class _MissionsPageState extends State<MissionsPage> {
                   ),
                 ),
                 child: Icon(
-                  m.complete
-                      ? Icons.check_rounded
-                      : Icons.flag_rounded,
+                  m.complete ? Icons.check_rounded : Icons.flag_rounded,
                   color: Colors.white,
                   size: 20,
                 ),
@@ -363,7 +372,7 @@ class _MissionsPageState extends State<MissionsPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      m.title,
+                      tr(m.title),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -374,7 +383,7 @@ class _MissionsPageState extends State<MissionsPage> {
                     ),
                     const SizedBox(height: 1),
                     Text(
-                      m.subtitle,
+                      tr(m.subtitle),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -423,7 +432,9 @@ class _MissionsPageState extends State<MissionsPage> {
               Expanded(
                 child: MenuProgress(
                   value: m.progress / m.target,
-                  color: m.complete ? MenuColors.greenDeep : MenuColors.aquaDeep,
+                  color: m.complete
+                      ? MenuColors.greenDeep
+                      : MenuColors.aquaDeep,
                   height: 7,
                 ),
               ),
@@ -447,8 +458,8 @@ class _MissionsPageState extends State<MissionsPage> {
                     radius: 10,
                     faceColors: const [MenuColors.green, MenuColors.greenDeep],
                     edgeColor: MenuColors.greenEdge,
-                    child: const Text(
-                      'CLAIM',
+                    child: Text(
+                      tr('CLAIM'),
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 10,
@@ -460,8 +471,8 @@ class _MissionsPageState extends State<MissionsPage> {
                 ),
               ] else if (m.claimed) ...[
                 const SizedBox(width: 8),
-                const Text(
-                  'CLAIMED',
+                Text(
+                  tr('CLAIMED'),
                   style: TextStyle(
                     color: MenuColors.greenDeep,
                     fontSize: 9.5,
@@ -530,7 +541,7 @@ class _FriendsPageState extends State<FriendsPage> {
   }
 
   void _invite(String name) {
-    _toast(context, 'Invite sent to $name');
+    _toast(context, '${tr('Invite sent to')} $name');
   }
 
   void _addFriendDialog() {
@@ -538,16 +549,22 @@ class _FriendsPageState extends State<FriendsPage> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Add friend'),
-        content: TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'Username')),
+        title: Text(tr('Add friend')),
+        content: TextField(
+          controller: ctrl,
+          decoration: InputDecoration(labelText: tr('Username')),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(tr('Cancel')),
+          ),
           TextButton(
             onPressed: () {
               AccountService.instance.addFriend(ctrl.text.trim());
               Navigator.of(ctx).pop();
             },
-            child: const Text('Add'),
+            child: Text(tr('Add')),
           ),
         ],
       ),
@@ -559,13 +576,13 @@ class _FriendsPageState extends State<FriendsPage> {
     final friends = AccountService.instance.friends;
     final online = friends.length;
     return MenuScaffold(
-      title: 'FRIENDS',
+      title: tr('FRIENDS'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _PageHeader(
-            title: '$online FRIENDS ONLINE',
-            subtitle: 'Invite code: D0M1N0 · tap to copy',
+            title: '$online ${tr('FRIENDS ONLINE')}',
+            subtitle: '${tr('Invite code:')} D0M1N0 · ${tr('tap to copy')}',
           ),
           const SizedBox(height: 12),
           Row(
@@ -574,15 +591,15 @@ class _FriendsPageState extends State<FriendsPage> {
                 child: MenuPressButton(
                   onTap: () {
                     Clipboard.setData(const ClipboardData(text: 'D0M1N0'));
-                    _toast(context, 'Invite code copied');
+                    _toast(context, tr('Invite code copied'));
                   },
                   height: 46,
                   depth: 5,
                   radius: 14,
                   faceColors: const [MenuColors.gold, MenuColors.goldDeep],
                   edgeColor: MenuColors.goldEdge,
-                  child: const Text(
-                    'COPY CODE',
+                  child: Text(
+                    tr('COPY CODE'),
                     style: TextStyle(
                       color: MenuColors.navy,
                       fontSize: 12,
@@ -601,8 +618,8 @@ class _FriendsPageState extends State<FriendsPage> {
                   radius: 14,
                   faceColors: const [Colors.white, MenuColors.frost],
                   edgeColor: MenuColors.frostEdge,
-                  child: const Text(
-                    'ADD FRIEND',
+                  child: Text(
+                    tr('ADD FRIEND'),
                     style: TextStyle(
                       color: MenuColors.navy,
                       fontSize: 12,
@@ -615,12 +632,10 @@ class _FriendsPageState extends State<FriendsPage> {
             ],
           ),
           const SizedBox(height: 14),
-          const MenuSectionLabel('YOUR FRIENDS'),
+          MenuSectionLabel(tr('YOUR FRIENDS')),
           MenuPanel(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-            child: Column(
-              children: [for (final f in friends) _friendRow(f)],
-            ),
+            child: Column(children: [for (final f in friends) _friendRow(f)]),
           ),
         ],
       ),
@@ -633,9 +648,9 @@ class _FriendsPageState extends State<FriendsPage> {
     final id = (f['id'] as num?)?.toInt() ?? 0;
     final accepted = status == 'accepted';
     return _RowTile(
-      leading: MenuAvatar(initial: name.isEmpty ? '?' : name[0], color: MenuColors.aquaDeep),
+      leading: LevelAvatar(name: name, team: 0, size: 40),
       title: name,
-      subtitle: status,
+      subtitle: tr(status),
       trailing: SizedBox(
         width: 68,
         child: MenuPressButton(
@@ -644,9 +659,9 @@ class _FriendsPageState extends State<FriendsPage> {
               AccountService.instance.acceptFriend(id);
             } else if (status == 'accepted') {
               AccountService.instance.inviteFriend(id);
-              _toast(context, 'Invite sent to $name');
+              _toast(context, '${tr('Invite sent to')} $name');
             } else {
-              _toast(context, 'Pending request');
+              _toast(context, tr('Pending request'));
             }
           },
           height: 30,
@@ -657,7 +672,9 @@ class _FriendsPageState extends State<FriendsPage> {
               : const [Colors.white, MenuColors.frost],
           edgeColor: accepted ? MenuColors.greenEdge : MenuColors.frostEdge,
           child: Text(
-            status == 'incoming' ? 'ACCEPT' : (accepted ? 'INVITE' : 'PENDING'),
+            status == 'incoming'
+                ? tr('ACCEPT')
+                : (accepted ? tr('INVITE') : tr('PENDING')),
             style: TextStyle(
               color: accepted ? Colors.white : MenuColors.navy,
               fontSize: 9,
@@ -699,13 +716,17 @@ class _SettingsPageState extends State<SettingsPage> {
       AccountService.instance.requestSettings();
     });
     AccountService.instance.addListener(_onUpdate);
+    LanguageService.instance.addListener(_onUpdate);
   }
 
-  void _onUpdate() => setState(() {});
+  void _onUpdate() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
     AccountService.instance.removeListener(_onUpdate);
+    LanguageService.instance.removeListener(_onUpdate);
     super.dispose();
   }
 
@@ -722,27 +743,60 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _settingsBody(PlayerProfile p) {
     return MenuScaffold(
-      title: 'SETTINGS',
+      title: tr('SETTINGS'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _PageHeader(
-            title: 'GAME SETTINGS',
-            subtitle: 'Sound, feedback and table options',
+          _PageHeader(
+            title: tr('GAME SETTINGS'),
+            subtitle: tr('Sound, feedback and table options'),
           ),
           const SizedBox(height: 14),
-          const MenuSectionLabel('AUDIO & FEEDBACK'),
+          MenuSectionLabel(tr('AUDIO & FEEDBACK')),
           MenuPanel(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
             child: Column(
               children: [
-                _toggle('Sound effects', 'Tiles, buttons and score', p.sound,
-                    (v) { p.setSound(v); AccountService.instance.updateSettings(sound: v); }),
+                _toggle(
+                  tr('Sound effects'),
+                  tr('Tiles, buttons and score'),
+                  p.sound,
+                  (v) {
+                    p.setSound(v);
+                    AccountService.instance.updateSettings(sound: v);
+                  },
+                ),
               ],
             ),
           ),
           const SizedBox(height: 14),
-          const MenuSectionLabel('DATA'),
+          MenuSectionLabel(tr('LANGUAGE')),
+          MenuPanel(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            child: ListenableBuilder(
+              listenable: LanguageService.instance,
+              builder: (context, _) {
+                final ar = LanguageService.instance.isArabic;
+                return _RowTile(
+                  leading: const Icon(
+                    Icons.language_rounded,
+                    color: MenuColors.aquaDeep,
+                    size: 26,
+                  ),
+                  title: tr('Language'),
+                  subtitle: ar ? 'العربية' : 'English',
+                  trailing: Switch(
+                    value: ar,
+                    onChanged: (v) => LanguageService.instance.setArabic(v),
+                    activeTrackColor: MenuColors.greenDeep,
+                    activeThumbColor: Colors.white,
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 14),
+          MenuSectionLabel(tr('DATA')),
           MenuPanel(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
             child: Column(
@@ -753,19 +807,19 @@ class _SettingsPageState extends State<SettingsPage> {
                     color: MenuColors.aquaDeep,
                     size: 26,
                   ),
-                  title: 'Clear local data',
-                  subtitle: 'Removes settings and cached sprites',
+                  title: tr('Clear local data'),
+                  subtitle: tr('Removes settings and cached sprites'),
                   trailing: SizedBox(
                     width: 68,
                     child: MenuPressButton(
-                      onTap: () => _toast(context, 'Cache cleared'),
+                      onTap: () => _toast(context, tr('Cache cleared')),
                       height: 30,
                       depth: 4,
                       radius: 10,
                       faceColors: const [Colors.white, MenuColors.frost],
                       edgeColor: MenuColors.frostEdge,
-                      child: const Text(
-                        'CLEAR',
+                      child: Text(
+                        tr('CLEAR'),
                         style: TextStyle(
                           color: MenuColors.navy,
                           fontSize: 9.5,
@@ -781,8 +835,8 @@ class _SettingsPageState extends State<SettingsPage> {
                     color: MenuColors.red,
                     size: 28,
                   ),
-                  title: 'Reset progress',
-                  subtitle: 'Clear wins, streak and missions',
+                  title: tr('Reset progress'),
+                  subtitle: tr('Clear wins, streak and missions'),
                   trailing: SizedBox(
                     width: 68,
                     child: MenuPressButton(
@@ -792,8 +846,8 @@ class _SettingsPageState extends State<SettingsPage> {
                       radius: 10,
                       faceColors: const [Color(0xFFFF8A80), MenuColors.red],
                       edgeColor: const Color(0xFF8E1B1B),
-                      child: const Text(
-                        'RESET',
+                      child: Text(
+                        tr('RESET'),
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 9.5,
@@ -809,7 +863,7 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 16),
           Center(
             child: Text(
-              'DOMINO BATTLE ARENA  ·  v1.0',
+              tr('DOMINO BATTLE ARENA  ·  v1.0'),
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.8),
                 fontSize: 10,
@@ -835,9 +889,7 @@ class _SettingsPageState extends State<SettingsPage> {
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: MenuColors.frostEdge.withValues(alpha: 0.35),
-        ),
+        border: Border.all(color: MenuColors.frostEdge.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
@@ -881,41 +933,32 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(
+          tr('Reset progress?'),
+          style: TextStyle(color: MenuColors.navy, fontWeight: FontWeight.w900),
         ),
-        title: const Text(
-          'Reset progress?',
-          style: TextStyle(
-            color: MenuColors.navy,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        content: const Text(
-          'Wins, streak and mission progress will be cleared.',
+        content: Text(
+          tr('Wins, streak and mission progress will be cleared.'),
           style: TextStyle(color: MenuColors.navy),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('CANCEL'),
+            child: Text(tr('CANCEL')),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text(
-              'RESET',
-              style: TextStyle(color: MenuColors.red),
-            ),
+            child: Text(tr('RESET'), style: TextStyle(color: MenuColors.red)),
           ),
         ],
       ),
     );
     if (confirmed == true && mounted) {
-      _toast(context, 'Progress reset');
+      _toast(context, tr('Progress reset'));
     }
   }
 }
-
 
 // ---------------------------------------------------------------------------
 // Profile
@@ -947,67 +990,19 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _showProfileAccountDialog(BuildContext context) async {
-    final userCtrl = TextEditingController(text: AccountService.instance.username ?? '');
-    final passCtrl = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Account'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: userCtrl, decoration: const InputDecoration(labelText: 'Username')),
-            TextField(controller: passCtrl, decoration: const InputDecoration(labelText: 'Password'), obscureText: true),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () => AccountService.instance.login(userCtrl.text.trim(), passCtrl.text),
-                    child: const Text('Login'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () => AccountService.instance.register(userCtrl.text.trim(), passCtrl.text),
-                    child: const Text('Register'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              AccountService.instance.logout();
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('Logout'),
-          ),
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
-        ],
-      ),
-    );
-    userCtrl.dispose();
-    passCtrl.dispose();
+    await showAuthDialog(context);
   }
 
   Future<void> _editName() async {
-    final controller = TextEditingController(
-      text: PlayerProfile.instance.name,
-    );
+    final controller = TextEditingController(text: PlayerProfile.instance.name);
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-        ),
-        title: const Text(
-          'Edit name',
-          style: TextStyle(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(
+          tr('Edit name'),
+          style: const TextStyle(
             color: MenuColors.navy,
             fontWeight: FontWeight.w900,
           ),
@@ -1017,8 +1012,8 @@ class _ProfilePageState extends State<ProfilePage> {
           autofocus: true,
           maxLength: 12,
           textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(
-            hintText: 'Your name',
+          decoration: InputDecoration(
+            hintText: tr('Your name'),
             counterText: '',
           ),
           onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
@@ -1026,11 +1021,11 @@ class _ProfilePageState extends State<ProfilePage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('CANCEL'),
+            child: Text(tr('CANCEL')),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: const Text('SAVE'),
+            child: Text(tr('SAVE')),
           ),
         ],
       ),
@@ -1047,259 +1042,316 @@ class _ProfilePageState extends State<ProfilePage> {
       builder: (context, _) {
         final p = PlayerProfile.instance;
         return MenuScaffold(
-      title: 'PROFILE',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MenuPanel(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-            child: Column(
-              children: [
-                Row(
+          title: tr('PROFILE'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MenuPanel(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                child: Column(
                   children: [
-                    _LevelAvatar(
-                      initial: p.initial,
-                      color: p.avatar.color,
-                      level: p.level,
+                    Row(
+                      children: [
+                        LevelAvatar(
+                          name: p.name,
+                          team: 0,
+                          level: p.level,
+                          size: 72,
+                          frameAsset: p.frameAsset,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                p.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: MenuColors.navy,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${p.wins} ${tr('WINS')}  ·  ${p.losses} ${tr('LOSSES')}',
+                                style: TextStyle(
+                                  color: MenuColors.goldEdge,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Text(
+                          '${tr('LEVEL')} ${p.level}',
+                          style: const TextStyle(
+                            color: MenuColors.navy,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${p.xp} / ${p.xpGoal} XP',
+                          style: const TextStyle(
+                            color: MenuColors.goldEdge,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    MenuProgress(
+                      value: p.xpFraction,
+                      color: MenuColors.aquaDeep,
+                      height: 10,
+                    ),
+                    const SizedBox(height: 14),
+                    MenuPressButton(
+                      onTap: _editName,
+                      height: 40,
+                      depth: 5,
+                      radius: 13,
+                      faceColors: const [MenuColors.gold, MenuColors.goldDeep],
+                      edgeColor: MenuColors.goldEdge,
+                      child: Text(
+                        tr('EDIT NAME'),
+                        style: TextStyle(
+                          color: MenuColors.navy,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              MenuSectionLabel(tr('FRAME')),
+              MenuPanel(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    LevelAvatar(
+                      name: p.name,
+                      team: 0,
+                      level: p.level,
+                      size: 54,
+                      frameAsset: p.frameAsset,
+                    ),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            p.name,
+                            tr('PROFILE FRAME'),
+                            style: TextStyle(
+                              color: MenuColors.navy.withValues(alpha: 0.5),
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            frameByAsset(p.frameAsset)?.name ??
+                                tr('Default frame'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: MenuColors.navy,
-                              fontSize: 20,
+                              fontSize: 12,
                               fontWeight: FontWeight.w900,
-                              letterSpacing: 1,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${p.wins} WINS  ·  ${p.losses} LOSSES',
-                            style: TextStyle(
-                              color: MenuColors.goldEdge,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 1,
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Text(
-                      'LEVEL ${p.level}',
-                      style: const TextStyle(
-                        color: MenuColors.navy,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.2,
+                    const SizedBox(width: 8),
+                    MenuPressButton(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const FramesPage()),
                       ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      '${p.xp} / ${p.xpGoal} XP',
-                      style: const TextStyle(
-                        color: MenuColors.goldEdge,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.6,
+                      height: 38,
+                      depth: 4,
+                      radius: 12,
+                      width: 88,
+                      faceColors: const [MenuColors.gold, MenuColors.goldDeep],
+                      edgeColor: MenuColors.goldEdge,
+                      child: Text(
+                        tr('CHANGE'),
+                        style: const TextStyle(
+                          color: MenuColors.navy,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.7,
+                        ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                MenuProgress(
-                  value: p.xpFraction,
-                  color: MenuColors.aquaDeep,
-                  height: 10,
-                ),
-                const SizedBox(height: 14),
-                MenuPressButton(
-                  onTap: _editName,
-                  height: 40,
-                  depth: 5,
-                  radius: 13,
-                  faceColors: const [MenuColors.gold, MenuColors.goldDeep],
-                  edgeColor: MenuColors.goldEdge,
-                  child: const Text(
-                    'EDIT NAME',
-                    style: TextStyle(
-                      color: MenuColors.navy,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          const MenuSectionLabel('AVATAR'),
-          MenuPanel(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              alignment: WrapAlignment.center,
-              children: [
-                for (var i = 0; i < kAvatars.length; i++)
-                  GestureDetector(
-                    onTap: () => p.setAvatar(i),
-                    child: _AvatarChoice(
-                      initial: p.name.isEmpty ? '?' : p.name[0].toUpperCase(),
-                      color: kAvatars[i].color,
-                      selected: i == p.avatarIndex,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          const MenuSectionLabel('ACCOUNT'),
-          MenuPanel(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-            child: Column(
-              children: [
-                ListenableBuilder(
-                  listenable: AccountService.instance,
-                  builder: (_, __) {
-                    final a = AccountService.instance;
-                    return Text(
-                      a.username == null
-                          ? 'Not logged in'
-                          : 'Logged in as ${a.username}  •  ${a.coins} coins  ${a.gems} gems',
-                      style: const TextStyle(
-                        color: MenuColors.navy,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 8),
-                Row(
+              ),
+              const SizedBox(height: 14),
+              MenuSectionLabel(tr('ACCOUNT')),
+              MenuPanel(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                child: Column(
                   children: [
-                    Expanded(
-                      child: MenuPressButton(
-                        onTap: () => _showProfileAccountDialog(context),
-                        height: 42,
-                        depth: 5,
-                        radius: 13,
-                        faceColors: const [
-                          MenuColors.skyTop,
-                          MenuColors.skyMid,
-                        ],
-                        edgeColor: MenuColors.skyDeep,
-                        child: const Text(
-                          'LOGIN / REGISTER',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.6,
+                    ListenableBuilder(
+                      listenable: AccountService.instance,
+                      builder: (_, __) {
+                        final a = AccountService.instance;
+                        return Text(
+                          a.username == null
+                              ? tr('Not logged in')
+                              : '${tr('Logged in as')} ${a.username}  •  ${a.coins} ${tr('coins')}  ${a.gems} ${tr('gems')}',
+                          style: const TextStyle(
+                            color: MenuColors.navy,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: MenuPressButton(
+                            onTap: () => _showProfileAccountDialog(context),
+                            height: 42,
+                            depth: 5,
+                            radius: 13,
+                            faceColors: const [
+                              MenuColors.skyTop,
+                              MenuColors.skyMid,
+                            ],
+                            edgeColor: MenuColors.skyDeep,
+                            child: Text(
+                              '${tr('LOGIN')} / ${tr('REGISTER')}',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: MenuPressButton(
+                            onTap: () =>
+                                AccountService.instance.claimAdReward('coins'),
+                            height: 42,
+                            depth: 5,
+                            radius: 13,
+                            faceColors: const [
+                              MenuColors.green,
+                              MenuColors.greenDeep,
+                            ],
+                            edgeColor: MenuColors.greenEdge,
+                            child: Text(
+                              '${tr('AD')} +50 ${tr('COINS')}',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              MenuSectionLabel(tr('STATS')),
+              MenuPanel(
+                padding: const EdgeInsets.all(10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _ProfileStatTile(
+                        '${p.wins}',
+                        'WINS',
+                        MenuColors.greenDeep,
+                        Icons.emoji_events_rounded,
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: MenuPressButton(
-                        onTap: () =>
-                            AccountService.instance.claimAdReward('coins'),
-                        height: 42,
-                        depth: 5,
-                        radius: 13,
-                        faceColors: const [
-                          MenuColors.green,
-                          MenuColors.greenDeep,
-                        ],
-                        edgeColor: MenuColors.greenEdge,
-                        child: const Text(
-                          'AD +50 COINS',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.6,
-                          ),
-                        ),
+                      child: _ProfileStatTile(
+                        '${p.losses}',
+                        'LOSSES',
+                        MenuColors.pink,
+                        Icons.close_rounded,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _ProfileStatTile(
+                        '${p.bestStreak}',
+                        'STREAK',
+                        const Color(0xFFF57C00),
+                        Icons.local_fire_department_rounded,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _ProfileStatTile(
+                        '#${12 - p.wins.clamp(0, 11)}',
+                        'RANK',
+                        MenuColors.aquaDeep,
+                        Icons.military_tech_rounded,
                       ),
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 14),
+              MenuSectionLabel(tr('RECENT MATCHES')),
+              MenuPanel(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                child: Column(
+                  children: const [
+                    _MatchRow(
+                      'WIN',
+                      '2v2 · Block',
+                      '+120',
+                      MenuColors.greenDeep,
+                    ),
+                    _MatchRow('WIN', '1v1 · Draw', '+90', MenuColors.greenDeep),
+                    _MatchRow('LOSS', '2v2 · Fives', '-45', MenuColors.pink),
+                    _MatchRow(
+                      'WIN',
+                      '2v2 · Block',
+                      '+110',
+                      MenuColors.greenDeep,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 14),
-          const MenuSectionLabel('STATS'),
-          MenuPanel(
-            padding: const EdgeInsets.all(10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _ProfileStatTile(
-                    '${p.wins}',
-                    'WINS',
-                    MenuColors.greenDeep,
-                    Icons.emoji_events_rounded,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _ProfileStatTile(
-                    '${p.losses}',
-                    'LOSSES',
-                    MenuColors.pink,
-                    Icons.close_rounded,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _ProfileStatTile(
-                    '${p.bestStreak}',
-                    'STREAK',
-                    const Color(0xFFF57C00),
-                    Icons.local_fire_department_rounded,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _ProfileStatTile(
-                    '#${12 - p.wins.clamp(0, 11)}',
-                    'RANK',
-                    MenuColors.aquaDeep,
-                    Icons.military_tech_rounded,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          const MenuSectionLabel('RECENT MATCHES'),
-          MenuPanel(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-            child: Column(
-              children: const [
-                _MatchRow('WIN', '2v2 · Block', '+120', MenuColors.greenDeep),
-                _MatchRow('WIN', '1v1 · Draw', '+90', MenuColors.greenDeep),
-                _MatchRow('LOSS', '2v2 · Fives', '-45', MenuColors.pink),
-                _MatchRow('WIN', '2v2 · Block', '+110', MenuColors.greenDeep),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+        );
       },
     );
   }
@@ -1349,7 +1401,7 @@ class _ProfileStatTile extends StatelessWidget {
           ),
           const SizedBox(height: 1),
           Text(
-            label,
+            tr(label),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -1406,7 +1458,7 @@ class _MatchRow extends StatelessWidget {
             ),
             child: Center(
               child: Text(
-                result,
+                tr(result),
                 style: TextStyle(
                   color: color,
                   fontSize: 9.5,
@@ -1421,7 +1473,7 @@ class _MatchRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  mode,
+                  tr(mode),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -1432,7 +1484,7 @@ class _MatchRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 1),
                 Text(
-                  'Ranked match',
+                  tr('Ranked match'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1455,130 +1507,6 @@ class _MatchRow extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Profile avatar with a raised gold ring and the level badge on its corner.
-class _LevelAvatar extends StatelessWidget {
-  final String initial;
-  final Color color;
-  final int level;
-
-  const _LevelAvatar({
-    required this.initial,
-    required this.color,
-    required this.level,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 72,
-      height: 72,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned(
-            left: 0,
-            top: 0,
-            right: 6,
-            bottom: 6,
-            child: Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [MenuColors.gold, MenuColors.goldDeep],
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: MenuColors.goldEdge.withValues(alpha: 0.55),
-                    blurRadius: 8,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: MenuAvatar(
-                initial: initial,
-                color: color,
-                size: 54,
-              ),
-            ),
-          ),
-          Positioned(
-            right: 0,
-            bottom: 0,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                color: MenuColors.navy,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: MenuColors.gold, width: 1.6),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.3),
-                    blurRadius: 4,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Text(
-                '$level',
-                style: const TextStyle(
-                  color: MenuColors.gold,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w900,
-                  height: 1.2,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Avatar choice in the picker: the selected one sits raised on a gold base.
-class _AvatarChoice extends StatelessWidget {
-  final String initial;
-  final Color color;
-  final bool selected;
-
-  const _AvatarChoice({
-    required this.initial,
-    required this.color,
-    required this.selected,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 140),
-      curve: Curves.easeOut,
-      transform: Matrix4.translationValues(0, selected ? -3 : 0, 0),
-      padding: EdgeInsets.all(selected ? 4 : 3),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: selected
-            ? const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [MenuColors.gold, MenuColors.goldDeep],
-              )
-            : null,
-        boxShadow: [
-          BoxShadow(
-            color: MenuColors.navy.withValues(alpha: selected ? 0.32 : 0.16),
-            blurRadius: selected ? 8 : 5,
-            offset: Offset(0, selected ? 4 : 2),
-          ),
-        ],
-      ),
-      child: MenuAvatar(initial: initial, color: color, size: 42),
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/translations.dart';
 import '../theme/arcade_ui.dart';
 
 /// Leave/quit confirmation styled like the rest of the arcade UI.
@@ -94,8 +95,8 @@ class _LeaveCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: const Text(
-                  'LEAVE THE TABLE?',
+                child: Text(
+                  tr('LEAVE THE TABLE?'),
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 15,
@@ -107,10 +108,10 @@ class _LeaveCard extends StatelessWidget {
               const SizedBox(height: 14),
               Text(
                 online
-                    ? 'Back to menu keeps the game running and you can '
-                          'rejoin from online. Quit gives your seat to a bot.'
-                    : 'Back to menu keeps this game so you can continue it '
-                          'later. Quit ends it.',
+                    ? tr('Back to menu keeps the game running and you can '
+                          'rejoin from online. Quit gives your seat to a bot.')
+                    : tr('Back to menu keeps this game so you can continue it '
+                          'later. Quit ends it.'),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: ArcadeColors.navy.withValues(alpha: 0.75),
@@ -132,8 +133,8 @@ class _LeaveCard extends StatelessWidget {
                     ArcadeColors.goldDeep,
                   ],
                   edgeColor: ArcadeColors.goldEdge,
-                  child: const Text(
-                    'BACK TO MENU',
+                  child: Text(
+                    tr('BACK TO MENU'),
                     style: TextStyle(
                       color: ArcadeColors.navy,
                       fontSize: 12,
@@ -156,8 +157,8 @@ class _LeaveCard extends StatelessWidget {
                     Color(0xFFD32F2F),
                   ],
                   edgeColor: const Color(0xFF8E0000),
-                  child: const Text(
-                    'QUIT GAME',
+                  child: Text(
+                    tr('QUIT GAME'),
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 12,
@@ -177,8 +178,8 @@ class _LeaveCard extends StatelessWidget {
                   radius: 14,
                   faceColors: const [Colors.white, ArcadeColors.frost],
                   edgeColor: ArcadeColors.frostEdge,
-                  child: const Text(
-                    'STAY',
+                  child: Text(
+                    tr('STAY'),
                     style: TextStyle(
                       color: ArcadeColors.navy,
                       fontSize: 12,

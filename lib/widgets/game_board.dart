@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../l10n/translations.dart';
 import '../models/domino_tile.dart';
 import '../models/game_state.dart';
 import 'domino_tile_widget.dart';
@@ -655,12 +656,7 @@ class SnakeLayout {
   /// layout is being used instead.
   final bool fellBack;
 
-  SnakeLayout(
-    this.positions,
-    this.bounds,
-    this.scale, {
-    this.fellBack = false,
-  });
+  SnakeLayout(this.positions, this.bounds, this.scale, {this.fellBack = false});
 }
 
 Rect _layoutBounds(List<_Pos> positions, double w, double h) {
@@ -689,6 +685,7 @@ SnakeLayout computeLayout(
   double topRun = 3.0,
   double bottomRun = 3.0,
   bool rotated = false,
+  double? maxScale,
 }) {
   if (board.isEmpty) return SnakeLayout(const [], Rect.zero, 1.0);
 
@@ -702,6 +699,7 @@ SnakeLayout computeLayout(
       smart: smart,
       topRun: topRun,
       bottomRun: bottomRun,
+      maxScale: maxScale,
     );
     return _rotateLayout(inner);
   }
@@ -721,8 +719,12 @@ SnakeLayout computeLayout(
   final topMiddle = segmentUnits(middle.where((p) => p.side == 'top'));
   final bottomMiddle = segmentUnits(middle.where((p) => p.side == 'bottom'));
 
-  List<TilePlacement> plan(double s, double topRun, double bottomRun,
-      {bool capMiddle = false}) {
+  List<TilePlacement> plan(
+    double s,
+    double topRun,
+    double bottomRun, {
+    bool capMiddle = false,
+  }) {
     final placements = <TilePlacement>[];
     final center = board.first.tile;
     final centerHorizontal = !center.isDouble;
@@ -822,7 +824,8 @@ SnakeLayout computeLayout(
   // Original layout, exactly as it was: 0.75 cap, original turn pattern.
   // Practice also caps the middle row here, so the opening keeps the cap even
   // while it stays at the classic size.
-  final classic = build(0.75, capMiddle: smart);
+  final classicCap = maxScale == null ? 0.75 : math.min(0.75, maxScale);
+  final classic = build(classicCap, capMiddle: smart);
   if (!smart) return classic;
 
   // Smart path: plan the pattern once, then scale the whole shape to the
@@ -842,11 +845,20 @@ SnakeLayout computeLayout(
     return SnakeLayout(
       [
         for (final p in raw)
-          TilePlacement(p.tile, p.offset * k, p.horizontal, p.isFlipped,
-              p.angle),
+          TilePlacement(
+            p.tile,
+            p.offset * k,
+            p.horizontal,
+            p.isFlipped,
+            p.angle,
+          ),
       ],
-      Rect.fromLTRB(rawBounds.left * k, rawBounds.top * k,
-          rawBounds.right * k, rawBounds.bottom * k),
+      Rect.fromLTRB(
+        rawBounds.left * k,
+        rawBounds.top * k,
+        rawBounds.right * k,
+        rawBounds.bottom * k,
+      ),
       fitted,
     );
   }
@@ -859,7 +871,8 @@ SnakeLayout computeLayout(
   // If the larger shape would overlap a tile, fall back to the classic
   // layout instead of letting tiles hide.
   if (board.length <= 8) return classic;
-  final grow = math.min(1.0, 0.75 + (board.length - 8) * 0.02);
+  final ramp = math.min(1.0, 0.75 + (board.length - 8) * 0.02);
+  final grow = maxScale == null ? ramp : math.min(ramp, maxScale);
   final wide = buildScaled(grow, topRun, bottomRun);
   if (!_placementsOverlap(wide.positions, wide.scale)) return wide;
   return SnakeLayout(
@@ -886,23 +899,19 @@ SnakeLayout computeLayout(
 SnakeLayout _rotateLayout(SnakeLayout l) {
   final b = l.bounds;
   final rotatedBounds = Rect.fromLTRB(-b.bottom, b.left, -b.top, b.right);
-  final positions = l.positions
-      .map(
-        (p) {
-          // The board turns 90° clockwise, so each sprite advances one
-          // quarter turn too (RotatedBox turns clockwise).
-          final qt = (p.horizontal ? 1 : 0) + (p.isFlipped ? 2 : 0);
-          final nqt = (qt + 1) % 4;
-          return TilePlacement(
-            p.tile,
-            Offset(-p.offset.dy, p.offset.dx),
-            nqt == 1 || nqt == 3,
-            nqt >= 2,
-            _rot90(p.angle),
-          );
-        },
-      )
-      .toList();
+  final positions = l.positions.map((p) {
+    // The board turns 90° clockwise, so each sprite advances one
+    // quarter turn too (RotatedBox turns clockwise).
+    final qt = (p.horizontal ? 1 : 0) + (p.isFlipped ? 2 : 0);
+    final nqt = (qt + 1) % 4;
+    return TilePlacement(
+      p.tile,
+      Offset(-p.offset.dy, p.offset.dx),
+      nqt == 1 || nqt == 3,
+      nqt >= 2,
+      _rot90(p.angle),
+    );
+  }).toList();
   return SnakeLayout(positions, rotatedBounds, l.scale, fellBack: l.fellBack);
 }
 
@@ -987,13 +996,13 @@ Offset boardOrigin(Size size, Rect bounds) {
   }
 
   SnakeLayout at(double t, double b) => computeLayout(
-        board,
-        maxWidth: effW,
-        maxHeight: effH,
-        smart: true,
-        topRun: t,
-        bottomRun: b,
-      );
+    board,
+    maxWidth: effW,
+    maxHeight: effH,
+    smart: true,
+    topRun: t,
+    bottomRun: b,
+  );
 
   var t = top;
   var b = bottom;
@@ -1207,6 +1216,12 @@ class GameBoard extends StatelessWidget {
   /// Vertical run length for the bottom line, independent of [topRun].
   final double bottomRun;
 
+  /// Upper bound on the board scale (monotonic zoom-out ceiling).
+  final double? maxScale;
+
+  /// Reports the scale actually used, so the screen can tighten the ceiling.
+  final ValueChanged<double>? onScale;
+
   /// Builds the visual for a placed tile. When omitted the code-drawn
   /// [DominoTileWidget] is used.
   final Widget Function(
@@ -1223,6 +1238,8 @@ class GameBoard extends StatelessWidget {
     this.smart = false,
     this.topRun = 3.0,
     this.bottomRun = 3.0,
+    this.maxScale,
+    this.onScale,
     this.tileBuilder,
   });
 
@@ -1240,7 +1257,7 @@ class GameBoard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Place the first tile',
+              tr('Place the first tile'),
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.2),
                 fontSize: 14,
@@ -1262,7 +1279,13 @@ class GameBoard extends StatelessWidget {
           bottomRun: bottomRun,
           // Desktop: rotate the snake 90° so it grows up/down.
           rotated: constraints.maxWidth > constraints.maxHeight,
+          maxScale: maxScale,
         );
+        if (onScale != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            onScale!(layout.scale);
+          });
+        }
         final bounds = layout.bounds;
         final origin = boardOrigin(
           Size(constraints.maxWidth, constraints.maxHeight),
@@ -1325,8 +1348,14 @@ class GameBoard extends StatelessWidget {
       key: key,
       duration: const Duration(milliseconds: 280),
       curve: Curves.easeInOutCubic,
-      left: origin.dx + pos.offset.dx - (pos.horizontal ? _tileW : _tileH) * scale / 2,
-      top: origin.dy + pos.offset.dy - (pos.horizontal ? _tileH : _tileW) * scale / 2,
+      left:
+          origin.dx +
+          pos.offset.dx -
+          (pos.horizontal ? _tileW : _tileH) * scale / 2,
+      top:
+          origin.dy +
+          pos.offset.dy -
+          (pos.horizontal ? _tileH : _tileW) * scale / 2,
       width: (pos.horizontal ? _tileW : _tileH) * scale,
       height: (pos.horizontal ? _tileH : _tileW) * scale,
       child:

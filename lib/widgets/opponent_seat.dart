@@ -2,7 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../l10n/translations.dart';
 import '../models/player.dart';
+import 'level_avatar.dart';
 import 'sprite_domino_tile.dart';
 
 /// An opponent seat: avatar, name plate, tile fan and turn timer.
@@ -25,6 +27,15 @@ class OpponentSeat extends StatelessWidget {
   /// same tiles face-up on the table.
   final bool hideTiles;
 
+  /// Player level from the server (0 = derive from name).
+  final int level;
+
+  /// Server-replicated ready cue only; never carries the tile identity.
+  final bool hasStagedTile;
+
+  /// Tapping the avatar opens the opponent's profile/stats.
+  final VoidCallback? onAvatarTap;
+
   const OpponentSeat({
     super.key,
     required this.player,
@@ -35,24 +46,18 @@ class OpponentSeat extends StatelessWidget {
     this.layoutIndex = -1,
     this.hideTiles = false,
     this.avatarKey,
+    this.level = -1,
+    this.hasStagedTile = false,
+    this.onAvatarTap,
   });
 
   int get _side => layoutIndex < 0 ? playerIndex : layoutIndex;
-
-  static const List<Color> _colors = [
-    Color(0xFF42A5F5),
-    Color(0xFFEF5350),
-    Color(0xFF66BB6A),
-    Color(0xFFFFA726),
-  ];
 
   /// Fan tile scale: 0.504 scaled up by 20%.
   static const double _tileScale = 0.6048;
 
   @override
   Widget build(BuildContext context) {
-    final color = _colors[playerIndex % _colors.length];
-
     if (direction == Axis.horizontal) {
       return Stack(
         clipBehavior: Clip.none,
@@ -66,19 +71,8 @@ class OpponentSeat extends StatelessWidget {
               child: _tileFan(context),
             ),
           ),
-          // Avatar + name take whatever space is free on the right.
-          Positioned(
-            right: 6,
-            top: 0,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _avatarSlot(color),
-                const SizedBox(height: 3),
-                _namePlate(color),
-              ],
-            ),
-          ),
+          // Avatar takes whatever space is free on the right.
+          Positioned(right: 6, top: 0, child: _avatarSlot()),
         ],
       );
     }
@@ -97,11 +91,7 @@ class OpponentSeat extends StatelessWidget {
             ? CrossAxisAlignment.start
             : CrossAxisAlignment.end,
         children: [
-          if (!avatarDown) ...[
-            _avatarSlot(color),
-            const SizedBox(height: 4),
-            _namePlate(color),
-          ],
+          if (!avatarDown) _avatarSlot(),
           const SizedBox(height: 3),
           SizedBox(
             width: slot.tileW,
@@ -120,65 +110,22 @@ class OpponentSeat extends StatelessWidget {
               ),
             ),
           ),
-          if (avatarDown) ...[
-            const SizedBox(height: 4),
-            _avatarSlot(color),
-            const SizedBox(height: 4),
-            _namePlate(color),
-          ],
+          if (avatarDown) ...[const SizedBox(height: 4), _avatarSlot()],
         ],
       ),
     );
   }
 
-  Widget _avatarSlot(Color color) =>
-      KeyedSubtree(key: avatarKey, child: _avatar(color));
+  Widget _avatarSlot() => KeyedSubtree(
+    key: avatarKey,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onAvatarTap,
+      child: _avatar(),
+    ),
+  );
 
-  Widget _avatar(Color color) {
-    final avatar = Container(
-      width: 38,
-      height: 38,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(color, Colors.white, 0.35)!,
-            color,
-            Color.lerp(color, Colors.black, 0.35)!,
-          ],
-          stops: const [0.0, 0.55, 1.0],
-        ),
-        border: Border.all(
-          color: isCurrentTurn ? const Color(0xFFFFD700) : Colors.white.withValues(alpha: 0.5),
-          width: isCurrentTurn ? 2.5 : 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-          if (isCurrentTurn)
-            BoxShadow(
-              color: const Color(0xFFFFD700).withValues(alpha: 0.5),
-              blurRadius: 12,
-            ),
-        ],
-      ),
-      child: Center(
-        child: Text(
-          player.name.isEmpty ? '?' : player.name.substring(0, 1).toUpperCase(),
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 15,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-      ),
-    );
-
+  Widget _avatar() {
     return SizedBox(
       width: 46,
       height: 46,
@@ -196,40 +143,27 @@ class OpponentSeat extends StatelessWidget {
                 valueColor: const AlwaysStoppedAnimation(Color(0xFFFFD700)),
               ),
             ),
-          avatar,
-        ],
-      ),
-    );
-  }
-
-  Widget _namePlate(Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isCurrentTurn
-              ? const Color(0xFFFFD700).withValues(alpha: 0.6)
-              : Colors.white.withValues(alpha: 0.15),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
             decoration: BoxDecoration(
-              gradient: LinearGradient(colors: [color, color.withValues(alpha: 0.7)]),
-              borderRadius: BorderRadius.circular(7),
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.35),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+                if (isCurrentTurn)
+                  BoxShadow(
+                    color: const Color(0xFFFFD700).withValues(alpha: 0.5),
+                    blurRadius: 12,
+                  ),
+              ],
             ),
-            child: Text(
-              '${player.hand.length}',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 9,
-                fontWeight: FontWeight.w900,
-              ),
+            child: LevelAvatar(
+              name: tr(player.name),
+              team: player.team,
+              level: level,
+              size: 46,
             ),
           ),
         ],
@@ -242,8 +176,8 @@ class OpponentSeat extends StatelessWidget {
     final color = f > 0.5
         ? const Color(0xFF69F0AE)
         : f > 0.25
-            ? const Color(0xFFFFD740)
-            : const Color(0xFFFF5252);
+        ? const Color(0xFFFFD740)
+        : const Color(0xFFFF5252);
     return Container(
       width: direction == Axis.horizontal ? 92 : 60,
       height: 5,
@@ -255,7 +189,10 @@ class OpponentSeat extends StatelessWidget {
         alignment: Alignment.centerLeft,
         widthFactor: f,
         child: Container(
-          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3)),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(3),
+          ),
         ),
       ),
     );
@@ -272,10 +209,10 @@ class OpponentSeat extends StatelessWidget {
     // Side seats lie flat and point at the table; the top seat stands up.
     final tileW =
         (isTop ? SpriteDominoTile.spriteWidth : SpriteDominoTile.spriteHeight) *
-            scale;
+        scale;
     final tileH =
         (isTop ? SpriteDominoTile.spriteHeight : SpriteDominoTile.spriteWidth) *
-            scale;
+        scale;
     final long = isTop ? tileW : tileH;
 
     final screen = MediaQuery.sizeOf(context);
@@ -313,11 +250,18 @@ class OpponentSeat extends StatelessWidget {
             Positioned(
               left: isTop ? i * metrics.step : 0,
               top: isTop ? 0 : i * metrics.step,
-              child: SpriteDominoTile(
-                tile: player.hand[i],
-                faceDown: true,
-                horizontal: !isTop,
-                scale: scale,
+              child: Transform.translate(
+                offset: hasStagedTile && i == count ~/ 2
+                    ? isTop
+                          ? Offset(0, 9 * scale)
+                          : Offset(_side == 1 ? 9 * scale : -9 * scale, 0)
+                    : Offset.zero,
+                child: SpriteDominoTile(
+                  tile: player.hand[i],
+                  faceDown: true,
+                  horizontal: !isTop,
+                  scale: scale,
+                ),
               ),
             ),
         ],

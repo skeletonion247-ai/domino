@@ -2,7 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../l10n/translations.dart';
 import '../models/domino_tile.dart';
+import 'level_avatar.dart';
 import 'sprite_domino_tile.dart';
 
 /// The player's hand tray: bench background, tiles, sort and pass buttons.
@@ -26,6 +28,21 @@ class PlayerRack extends StatelessWidget {
   /// shows them face-up on the table.
   final bool hideTiles;
 
+  /// Local player's display name (drives the avatar image).
+  final String playerName;
+
+  /// Local player's team (0 = green, 1 = red).
+  final int team;
+
+  /// Local player's level (drives the frame tier and glow).
+  final int level;
+
+  /// Tile deliberately staged as the player's intended next move.
+  final DominoTile? stagedTile;
+
+  /// Selected frame image for the local player.
+  final String frameAsset;
+
   const PlayerRack({
     super.key,
     required this.hand,
@@ -39,6 +56,11 @@ class PlayerRack extends StatelessWidget {
     this.hideTiles = false,
     this.onAvatarTap,
     this.avatarKey,
+    this.playerName = 'You',
+    this.team = 0,
+    this.level = 0,
+    this.stagedTile,
+    this.frameAsset = '',
   });
 
   @override
@@ -82,16 +104,20 @@ class PlayerRack extends StatelessWidget {
             child: hideTiles
                 ? const SizedBox.shrink()
                 : hand.isEmpty
-                ? const Center(
+                ? Center(
                     child: Text(
-                      'No tiles',
-                      style: TextStyle(color: Colors.white38, fontSize: 13),
+                      tr('No tiles'),
+                      style: const TextStyle(
+                        color: Colors.white38,
+                        fontSize: 13,
+                      ),
                     ),
                   )
                 : _SmoothHand(
                     hand: hand,
                     playable: playable,
                     isMyTurn: isMyTurn,
+                    stagedTile: stagedTile,
                     onTileTap: onTileTap,
                     onReorder: onReorder,
                     onPlayDragChanged: onPlayDragChanged,
@@ -108,52 +134,28 @@ class PlayerRack extends StatelessWidget {
                 width: 44,
                 height: 44,
                 child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  if (isMyTurn)
-                    SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: CircularProgressIndicator(
-                        value: turnFraction.clamp(0.0, 1.0),
-                        strokeWidth: 3,
-                        backgroundColor: Colors.black.withValues(alpha: 0.35),
-                        valueColor: const AlwaysStoppedAnimation(
-                          Color(0xFFFFD700),
+                  alignment: Alignment.center,
+                  children: [
+                    if (isMyTurn)
+                      SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: CircularProgressIndicator(
+                          value: turnFraction.clamp(0.0, 1.0),
+                          strokeWidth: 3,
+                          backgroundColor: Colors.black.withValues(alpha: 0.35),
+                          valueColor: const AlwaysStoppedAnimation(
+                            Color(0xFFFFD700),
+                          ),
                         ),
                       ),
+                    LevelAvatar(
+                      name: tr(playerName),
+                      team: team,
+                      level: level,
+                      size: 44,
+                      frameAsset: frameAsset,
                     ),
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF42A5F5), Color(0xFF1565C0)],
-                      ),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.55),
-                        width: 2,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.35),
-                          blurRadius: 6,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: const Center(
-                      child: Text(
-                        'Y',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w900,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                  ),
                   ],
                 ),
               ),
@@ -173,6 +175,7 @@ class _SmoothHand extends StatefulWidget {
   final List<DominoTile> hand;
   final Set<DominoTile> playable;
   final bool isMyTurn;
+  final DominoTile? stagedTile;
   final void Function(DominoTile tile, Rect? fromRect) onTileTap;
   final void Function(int oldIndex, int newIndex) onReorder;
   final ValueChanged<DominoTile?>? onPlayDragChanged;
@@ -181,6 +184,7 @@ class _SmoothHand extends StatefulWidget {
     required this.hand,
     required this.playable,
     required this.isMyTurn,
+    required this.stagedTile,
     required this.onTileTap,
     required this.onReorder,
     this.onPlayDragChanged,
@@ -232,9 +236,9 @@ class _SmoothHandState extends State<_SmoothHand>
     return LayoutBuilder(
       builder: (context, constraints) {
         final n = widget.hand.length;
-        final scale =
-            ((constraints.maxWidth / n - 4) / 60).clamp(0.25, 0.67)
-                .toDouble();
+        final scale = ((constraints.maxWidth / n - 4) / 60)
+            .clamp(0.25, 0.67)
+            .toDouble();
         final tileW = 60 * scale;
         final tileH = 130 * scale;
         final slotW = tileW + 4;
@@ -282,10 +286,9 @@ class _SmoothHandState extends State<_SmoothHand>
               child: tiles,
               builder: (context, child) {
                 // Two pulses: sin^2 completes one cycle every 0.5.
-                final pulse = math.pow(
-                  math.sin(2 * math.pi * _flash.value),
-                  2,
-                ).toDouble();
+                final pulse = math
+                    .pow(math.sin(2 * math.pi * _flash.value), 2)
+                    .toDouble();
                 if (pulse < 0.02) return child!;
                 return ColorFiltered(
                   colorFilter: ColorFilter.mode(
@@ -344,6 +347,7 @@ class _SmoothHandState extends State<_SmoothHand>
   ) {
     final tile = widget.hand[i];
     final canPlay = widget.isMyTurn && widget.playable.contains(tile);
+    final isStaged = widget.stagedTile == tile;
     // The tile's extruded side and shadow reach right and down; shift the box
     // up-left by half of that so the visible tile sits centred in its slot.
     final shiftX = 1.4 * scale;
@@ -389,10 +393,11 @@ class _SmoothHandState extends State<_SmoothHand>
               tileH,
             );
           },
-          onTap: canPlay ? () => widget.onTileTap(tile, _tapRect) : null,
+          onTap: () => widget.onTileTap(tile, _tapRect),
           child: SpriteDominoTile(
             tile: tile,
             scale: scale,
+            isSelected: isStaged,
             isPlayable: canPlay,
             dimmed: widget.isMyTurn && !canPlay,
           ),

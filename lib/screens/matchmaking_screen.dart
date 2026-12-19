@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../l10n/translations.dart';
 import '../models/domino_tile.dart';
 import '../models/game_state.dart';
 import '../models/player.dart';
@@ -18,9 +19,12 @@ import '../widgets/hand_reveal.dart';
 import '../widgets/leave_game_dialog.dart';
 import '../widgets/opponent_seat.dart';
 import '../widgets/player_rack.dart';
+import '../widgets/player_stats_dialog.dart';
+import '../widgets/matchmaking_team_board.dart';
 import '../widgets/score_fly.dart';
 import '../widgets/score_header.dart';
 import '../widgets/sprite_domino_tile.dart';
+import '../services/account_service.dart';
 import '../services/ad_service.dart';
 import '../services/player_profile.dart';
 import 'game_screen.dart' show FeltTable;
@@ -43,13 +47,14 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   final _serverController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
-// ignore: unused_field
+  // ignore: unused_field
   int? _userId; // kept for future server-profile sync
   String? _authToken;
   String? _authMessage;
   List<Map<String, dynamic>> _leaderboardEntries = [];
   int _coins = 0;
   int _gems = 0;
+
   /// Stable id for this app session, so the server can put us back in a game
   /// we left without quitting.
   static final String _clientId =
@@ -59,9 +64,12 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   StreamSubscription<dynamic>? _subscription;
   Map<String, dynamic>? _state;
   int _seat = -1;
+  DominoTile? _stagedTile;
+  List<bool> _stagedSeats = List<bool>.filled(4, false);
   int _waiting = 1;
   int _secondsRemaining = 20;
   String _phase = 'ready';
+
   /// Players currently in the matchmaking queue, in join order (so index =
   /// seat once the room starts). Sent by the server with 'queued'.
   List<Map<String, dynamic>> _queuePlayers = [];
@@ -82,6 +90,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   bool _revealing = false;
   double _topRun = 3;
   double _bottomRun = 3;
+  double? _scaleCeiling;
   bool _resultRecorded = false;
   bool _resultDialogShown = false;
   List<DominoTile>? _localHand;
@@ -92,6 +101,8 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   final ValueNotifier<double> _turnProgress = ValueNotifier<double>(1);
   Timer? _turnTicker;
   Timer? _passTimer;
+  Timer? _openingTimer;
+  bool _openingPending = false;
   int _timerTurn = -1;
 
   /// Credits the finished online match to the local profile once.
@@ -106,7 +117,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     _usernameController.text = PlayerProfile.instance.name.toLowerCase();
     final baseHost = Uri.base.host;
     _serverController.text = baseHost.isEmpty
-        ? 'domino-server.taild9d968.ts.net'
+        ? 'domino.sahla4eco.com'
         : baseHost;
     if (widget.autoJoin) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -119,6 +130,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   void dispose() {
     _turnTicker?.cancel();
     _passTimer?.cancel();
+    _openingTimer?.cancel();
     _flyEntry?.remove();
     _flyEntry = null;
     _revealRun?.dispose();
@@ -158,14 +170,26 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     final rawHost = _serverController.text.trim().isEmpty
         ? (Uri.base.host.isEmpty ? '127.0.0.1' : Uri.base.host)
         : _serverController.text.trim();
-    final isLocal = rawHost == '127.0.0.1' ||
+    final isLocal =
+        rawHost == '127.0.0.1' ||
         rawHost == 'localhost' ||
         rawHost == '0.0.0.0';
-    final scheme = (Uri.base.scheme == 'https' || !isLocal) ? 'wss' : 'ws';
-    final port = isLocal ? 8080 : null;
+    final base = Uri.base;
+    final lanHttp = base.scheme == 'http' && base.port != 443;
+    final scheme = base.scheme == 'https'
+        ? 'wss'
+        : (isLocal || lanHttp)
+        ? 'ws'
+        : 'wss';
+    final port = isLocal
+        ? 8080
+        : lanHttp
+        ? (base.port == 80 ? 8080 : base.port)
+        : null;
     // Reuse the authenticated connection when register/login already opened
     // one, otherwise the server sees a fresh anonymous socket.
-    final channel = _channel ??
+    final channel =
+        _channel ??
         WebSocketChannel.connect(
           Uri(scheme: scheme, host: rawHost, port: port),
         );
@@ -179,14 +203,14 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
 
     if (isNew) {
       _subscription = channel.stream.listen(
-      _onServerMessage,
-      onError: (Object error) => _connectionFailed(error),
-      onDone: () {
-        if (mounted && _phase != 'playing') {
-          _connectionFailed('The game server disconnected.');
-        }
-      },
-    );
+        _onServerMessage,
+        onError: (Object error) => _connectionFailed(error),
+        onDone: () {
+          if (mounted && _phase != 'playing') {
+            _connectionFailed(tr('The game server disconnected.'));
+          }
+        },
+      );
     }
 
     try {
@@ -198,7 +222,8 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
           'name': _nameController.text.trim().isEmpty
               ? PlayerProfile.instance.name
               : _nameController.text.trim(),
-          if (_authToken != null) 'token': _authToken,
+          if ((_authToken ?? AccountService.instance.token) != null)
+            'token': _authToken ?? AccountService.instance.token,
         }),
       );
     } catch (error) {
@@ -227,10 +252,15 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                 : const [];
           });
           break;
+        case 'player_stats':
+          _showStatsFromServer(message);
+          break;
         case 'start':
           setState(() {
             _phase = 'playing';
             _seat = (message['seat'] as num?)?.toInt() ?? _seat;
+            _stagedTile = null;
+            _stagedSeats = List<bool>.filled(4, false);
             _queuePlayers = const [];
             _resultRecorded = false;
             _resultDialogShown = false;
@@ -242,6 +272,18 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
           _flyEntry?.remove();
           _flyEntry = null;
           _turnProgress.value = 1;
+          break;
+        case 'staged':
+          final staged = message['stagedSeats'];
+          if (staged is List) {
+            setState(() {
+              _stagedSeats = List<bool>.generate(
+                4,
+                (i) => i < staged.length && staged[i] == true,
+              );
+              if (_seat >= 0 && !_stagedSeats[_seat]) _stagedTile = null;
+            });
+          }
           break;
         case 'state':
         case 'gameover':
@@ -259,25 +301,49 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
           setState(() {
             _phase = 'playing';
             _state = message;
+            final staged = message['stagedSeats'];
+            _stagedSeats = staged is List
+                ? List<bool>.generate(
+                    4,
+                    (i) => i < staged.length && staged[i] == true,
+                  )
+                : List<bool>.filled(4, false);
+            if (message['status'] != 'playing' ||
+                (_seat >= 0 && !_stagedSeats[_seat])) {
+              _stagedTile = null;
+            }
             _seat = (message['you'] as num?)?.toInt() ?? _seat;
             _selected = null;
             _selectedFromRect = null;
-            if ((message['board'] as List?)?.isEmpty ?? true) {
+            final incomingTiles = (message['board'] as List?)?.length ?? 0;
+            if (incomingTiles <= 1) {
               _topRun = 3;
               _bottomRun = 3;
+              _scaleCeiling = null;
             }
           });
+          // Server is authoritative for level/XP. Every state message carries
+          // this client's current pair, so the profile stays in sync.
+          final myLevel = (message['level'] as num?)?.toInt();
+          if (myLevel != null) {
+            PlayerProfile.instance.setLevel(
+              myLevel,
+              (message['xp'] as num?)?.toInt(),
+            );
+          }
           _syncHandOrder();
           _startTurnTimer(
             (message['turn'] as num?)?.toInt() ?? -1,
             message['status']?.toString() ?? 'playing',
           );
           _syncAutoPass();
+          _maybeAutoOpening();
           _maybeGrowVerticalRuns();
 
           // Points fly from the losing seats to the winner's counter.
           final nowScores = message['scores'];
-          final ended = message['status']?.toString() == 'handover' ||
+          final ended =
+              message['status']?.toString() == 'handover' ||
               message['type'] == 'gameover';
           if (ended &&
               prevScores is List &&
@@ -285,11 +351,9 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
               prevScores.length >= 2 &&
               nowScores.length >= 2) {
             final d0 =
-                (nowScores[0] as num).toInt() -
-                (prevScores[0] as num).toInt();
+                (nowScores[0] as num).toInt() - (prevScores[0] as num).toInt();
             final d1 =
-                (nowScores[1] as num).toInt() -
-                (prevScores[1] as num).toInt();
+                (nowScores[1] as num).toInt() - (prevScores[1] as num).toInt();
             if (d0 > 0 || d1 > 0) {
               final winner = d0 >= d1 ? 0 : 1;
               _playScoreFly(winner, d0 >= d1 ? d0 : d1);
@@ -327,14 +391,17 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
             setState(() {
               _userId = (message['userId'] as num?)?.toInt();
               _authToken = message['token']?.toString();
-              _authMessage = 'Logged in as ${message['username']}';
+              _authMessage = '${tr('Logged in as')} ${message['username']}';
               if (_nameController.text.trim().isEmpty) {
-                _nameController.text = message['username']?.toString() ?? 'Player';
+                _nameController.text =
+                    message['username']?.toString() ?? 'Player';
               }
               _send({'type': 'wallet'});
             });
           } else {
-            _connectionFailed(message['message']?.toString() ?? 'Auth failed.');
+            _connectionFailed(
+              message['message']?.toString() ?? tr('Auth failed.'),
+            );
           }
           break;
         case 'leaderboard':
@@ -352,11 +419,13 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
           });
           break;
         case 'error':
-          _connectionFailed(message['message']?.toString() ?? 'Server error.');
+          _connectionFailed(
+            message['message']?.toString() ?? tr('Server error.'),
+          );
           break;
       }
     } catch (error) {
-      _connectionFailed('Could not read the server response: $error');
+      _connectionFailed('${tr('Could not read the server response:')} $error');
     }
   }
 
@@ -365,8 +434,14 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   void _syncHandOrder() {
     final server = _hand;
     final previous = _localHand ?? const <DominoTile>[];
-    final kept = [for (final t in previous) if (server.contains(t)) t];
-    final added = [for (final t in server) if (!kept.contains(t)) t];
+    final kept = [
+      for (final t in previous)
+        if (server.contains(t)) t,
+    ];
+    final added = [
+      for (final t in server)
+        if (!kept.contains(t)) t,
+    ];
     _localHand = [...kept, ...added];
   }
 
@@ -435,6 +510,28 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     });
   }
 
+  /// The first hand and the hand after a draw always open with the 6-6. When
+  /// this client owns it, play it automatically so nobody has to hunt for it.
+  void _maybeAutoOpening() {
+    if (!_myTurn || !_board.isEmpty || _freeOpening) {
+      _openingPending = false;
+      _openingTimer?.cancel();
+      return;
+    }
+    if (_openingPending) return;
+    final tile = _highestDouble();
+    if (tile == null) return;
+    _openingPending = true;
+    _openingTimer = Timer(const Duration(milliseconds: 600), () {
+      if (!mounted || !_myTurn || !_board.isEmpty || _freeOpening) {
+        _openingPending = false;
+        return;
+      }
+      _openingPending = false;
+      _play(tile, 'right');
+    });
+  }
+
   void _showResultDialog(Map<String, dynamic> message) {
     if (_resultDialogShown) return;
     final scores = message['scores'] as List?;
@@ -473,14 +570,24 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     final scores = message['scores'] as List?;
     if (scores == null || scores.length < 2) return;
     _resultRecorded = true;
-    final s0 = (scores[0] as num).toInt();
-    final s1 = (scores[1] as num).toInt();
-    final winner = s0 >= 100 ? 0 : (s1 >= 100 ? 1 : -1);
-    if (winner < 0) return;
-    PlayerProfile.instance.recordMatch(
-      win: (_seat % 2) == winner,
-      scoreXp: (s0 + s1) ~/ 10,
-    );
+    final account = AccountService.instance;
+    if (account.userId == null) {
+      // Guest: the server has no account to credit, so keep the result
+      // locally. It is merged into the account on the next login/register.
+      final team = _seat < 0 ? 0 : _seat % 2;
+      final myScore = (scores[team] as num?)?.toInt() ?? 0;
+      final otherScore = (scores[1 - team] as num?)?.toInt() ?? 0;
+      PlayerProfile.instance.recordMatch(
+        win: myScore > otherScore,
+        matchPoints: myScore,
+        guest: true,
+      );
+      return;
+    }
+    // The server already awarded XP, coins and stats for this match. Pull the
+    // authoritative profile instead of adding points locally (which would
+    // double-count and then get overwritten on the next sync).
+    account.requestProfile();
   }
 
   /// Screen centres of the tiles already on the board, used by the reveal.
@@ -507,19 +614,14 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
       topRun: _topRun,
       bottomRun: _bottomRun,
       rotated: size.width > size.height,
+      maxScale: _scaleCeiling,
     );
     final origin = box.localToGlobal(Offset.zero);
     return [
       for (final p in layout.positions)
         (
           tile: p.tile,
-          center:
-              origin +
-              boardOrigin(
-                size,
-                layout.bounds,
-              ) +
-              p.offset,
+          center: origin + boardOrigin(size, layout.bounds) + p.offset,
           scale: layout.scale * 0.90,
           horizontal: p.horizontal,
           flipped: p.isFlipped,
@@ -528,6 +630,14 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   }
 
   /// Same vertical-run growth as practice, so both boards lay out the same.
+  void _noteScale(double scale) {
+    if (!mounted) return;
+    final ceiling = _scaleCeiling;
+    if (ceiling == null || scale < ceiling - 0.0005) {
+      setState(() => _scaleCeiling = scale);
+    }
+  }
+
   void _maybeGrowVerticalRuns() {
     if (_topRun == 4 && _bottomRun == 4) return;
     final box = _boardKey.currentContext?.findRenderObject() as RenderBox?;
@@ -606,10 +716,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
 
   /// Plays the shared end-of-hand reveal. Seats are mapped to the local view:
   /// you at the bottom, then left, top, right.
-  void _playRevealHands(
-    List<List<DominoTile>> hands, {
-    VoidCallback? onDone,
-  }) {
+  void _playRevealHands(List<List<DominoTile>> hands, {VoidCallback? onDone}) {
     if (_revealRun != null) {
       onDone?.call();
       return;
@@ -656,11 +763,22 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     final rawHost = _serverController.text.trim().isEmpty
         ? (Uri.base.host.isEmpty ? '127.0.0.1' : Uri.base.host)
         : _serverController.text.trim();
-    final isLocal = rawHost == '127.0.0.1' ||
+    final isLocal =
+        rawHost == '127.0.0.1' ||
         rawHost == 'localhost' ||
         rawHost == '0.0.0.0';
-    final scheme = (Uri.base.scheme == 'https' || !isLocal) ? 'wss' : 'ws';
-    final port = isLocal ? 8080 : null;
+    final base = Uri.base;
+    final lanHttp = base.scheme == 'http' && base.port != 443;
+    final scheme = base.scheme == 'https'
+        ? 'wss'
+        : (isLocal || lanHttp)
+        ? 'ws'
+        : 'wss';
+    final port = isLocal
+        ? 8080
+        : lanHttp
+        ? (base.port == 80 ? 8080 : base.port)
+        : null;
     final channel = WebSocketChannel.connect(
       Uri(scheme: scheme, host: rawHost, port: port),
     );
@@ -670,7 +788,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
       onError: (Object error) => _connectionFailed(error),
       onDone: () {
         if (mounted && _phase != 'playing') {
-          _connectionFailed('The game server disconnected.');
+          _connectionFailed(tr('The game server disconnected.'));
         }
       },
     );
@@ -681,21 +799,23 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     final username = _usernameController.text.trim();
     final password = _passwordController.text;
     if (username.isEmpty || password.isEmpty) {
-      setState(() => _authMessage = 'Enter username and password.');
+      setState(() => _authMessage = tr('Enter username and password.'));
       return;
     }
-    _ensureConnected().then((_) {
-      _send({'type': type, 'username': username, 'password': password});
-    }).catchError((error) {
-      _connectionFailed(error);
-    });
+    _ensureConnected()
+        .then((_) {
+          _send({'type': type, 'username': username, 'password': password});
+        })
+        .catchError((error) {
+          _connectionFailed(error);
+        });
   }
 
   void _showLeaderboardDialog() {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Leaderboard'),
+        title: Text(tr('Leaderboard')),
         content: SizedBox(
           width: 320,
           height: 300,
@@ -707,7 +827,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                 leading: Text('${index + 1}'),
                 title: Text(e['username']?.toString() ?? ''),
                 subtitle: Text(
-                  'W ${e['wins']}  L ${e['losses']}  Score ${e['totalScore']}',
+                  '${tr('W')} ${e['wins']}  ${tr('L')} ${e['losses']}  ${tr('Score')} ${e['totalScore']}',
                 ),
               );
             },
@@ -716,7 +836,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
+            child: Text(tr('Close')),
           ),
         ],
       ),
@@ -726,11 +846,13 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   Future<void> _watchAd(String rewardType) async {
     final ok = await adService.showRewardedAd(rewardType: rewardType);
     if (!ok) return;
-    _ensureConnected().then((_) {
-      _send({'type': 'ad_reward', 'rewardType': rewardType});
-    }).catchError((error) {
-      _connectionFailed(error);
-    });
+    _ensureConnected()
+        .then((_) {
+          _send({'type': 'ad_reward', 'rewardType': rewardType});
+        })
+        .catchError((error) {
+          _connectionFailed(error);
+        });
   }
 
   Offset? _centreOf(GlobalKey key) {
@@ -769,7 +891,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
         to: to,
       );
     } else {
-      _playBurst(emote == 'laugh' ? 'HA HA HA' : 'GG WP', from);
+      _playBurst(tr(emote == 'laugh' ? 'HA HA HA' : 'GG WP'), from);
     }
   }
 
@@ -781,7 +903,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     if (choice == 'brick') {
       _throwBrick();
     } else {
-      final text = choice == 'laugh' ? 'HA HA HA' : 'GG WP';
+      final text = tr(choice == 'laugh' ? 'HA HA HA' : 'GG WP');
       _playBurst(text, origin);
       _send({'type': 'emote', 'emote': choice});
     }
@@ -872,16 +994,41 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   int get _turn => (_state?['turn'] as num?)?.toInt() ?? -1;
   bool get _myTurn => _state?['status'] == 'playing' && _turn == _seat;
 
+  /// True when the opener won the previous hand and may lead with any tile.
+  /// False on the first hand and after a draw, when the 6-6 must open.
+  bool get _freeOpening => _state?['freeOpening'] == true;
+
+  DominoTile? _highestDouble() {
+    DominoTile? best;
+    for (final tile in _hand) {
+      if (!tile.isDouble) continue;
+      if (best == null || tile.top > best.top) best = tile;
+    }
+    return best;
+  }
+
   Set<DominoTile> get _playable {
     if (!_myTurn) return const {};
-    if (_board.isEmpty) return _hand.toSet();
+    if (_board.isEmpty) {
+      if (_freeOpening) return _hand.toSet();
+      // Forced opening: only the highest double (the 6-6) is legal.
+      final forced = _highestDouble();
+      return forced == null ? _hand.toSet() : {forced};
+    }
     return _hand
         .where((tile) => tile.matches(_left) || tile.matches(_right))
         .toSet();
   }
 
   void _onTileTap(DominoTile tile, Rect? fromRect) {
-    if (!_myTurn || _animating || !_playable.contains(tile)) return;
+    if (_animating || _state?['status'] != 'playing') return;
+    if (!_myTurn) {
+      final next = _stagedTile == tile ? null : tile;
+      setState(() => _stagedTile = next);
+      _send({'type': 'stage', 'ready': next != null});
+      return;
+    }
+    if (!_playable.contains(tile)) return;
     if (_board.isEmpty) {
       _play(tile, 'right', fromRect: fromRect);
       return;
@@ -913,6 +1060,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
       maxWidth: size.width,
       maxHeight: size.height,
       rotated: size.width > size.height,
+      maxScale: _scaleCeiling,
     );
     final placement = layout.positions.firstWhere((p) => p.tile == tile);
     final bounds = layout.bounds;
@@ -932,7 +1080,8 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     );
   }
 
-  Rect? _targetRect(DominoTile tile, String side) => _previewRectFor(tile, side);
+  Rect? _targetRect(DominoTile tile, String side) =>
+      _previewRectFor(tile, side);
 
   /// Where the tile goes, drawn against the board as it is right now (the
   /// board re-centres when the tile is placed, so the raw placement slot
@@ -953,6 +1102,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
       topRun: _topRun,
       bottomRun: _bottomRun,
       rotated: size.width > size.height,
+      maxScale: _scaleCeiling,
     );
     final next = computeLayout(
       sim,
@@ -962,6 +1112,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
       topRun: _topRun,
       bottomRun: _bottomRun,
       rotated: size.width > size.height,
+      maxScale: _scaleCeiling,
     );
 
     // The tile the new one attaches to: the last tile on that side, or the
@@ -997,10 +1148,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     final center = curEnd.offset + delta;
 
     final anchor = boardOrigin(size, cur.bounds);
-    final localCenter = Offset(
-      anchor.dx + center.dx,
-      anchor.dy + center.dy,
-    );
+    final localCenter = Offset(anchor.dx + center.dx, anchor.dy + center.dy);
 
     final horizontal = nextNew.horizontal;
     final w = (horizontal ? 130.0 : 60.0) * cur.scale;
@@ -1107,7 +1255,9 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   Widget _endTarget(DominoTile tile, String side, Rect boardRect) {
     final rect = _tableRect(boardRect);
     const touch = 16.0; // bigger tap area, the marker itself stays in the slot
-    const inset = 4.0; // keeps the border off the neighbouring tiles
+    final short = rect.shortestSide;
+    final inset =
+        short * 0.02; // proportional so it matches the tile at any zoom
     return Positioned.fromRect(
       rect: rect.inflate(touch),
       child: DragTarget<DominoTile>(
@@ -1124,24 +1274,26 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
             child: Padding(
               padding: const EdgeInsets.all(touch),
               child: Padding(
-                padding: const EdgeInsets.all(inset),
+                padding: EdgeInsets.all(inset),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 120),
                   decoration: BoxDecoration(
                     color: hover
                         ? const Color(0xFFFFD700).withValues(alpha: 0.35)
                         : const Color(0xFF0A2518).withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(
+                      (short * 0.18).clamp(3.0, 10.0),
+                    ),
                     border: Border.all(
                       color: const Color(0xFFFFD700).withValues(alpha: 0.85),
-                      width: 1.6,
+                      width: (short * 0.04).clamp(1.2, 2.0),
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFFFFD700).withValues(
-                          alpha: hover ? 0.35 : 0.18,
-                        ),
-                        blurRadius: 6,
+                        color: const Color(
+                          0xFFFFD700,
+                        ).withValues(alpha: hover ? 0.35 : 0.18),
+                        blurRadius: (short * 0.14).clamp(2.0, 8.0),
                       ),
                     ],
                   ),
@@ -1149,7 +1301,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                     child: Icon(
                       Icons.add_rounded,
                       color: const Color(0xFFFFD700),
-                      size: (rect.shortestSide * 0.45).clamp(14.0, 24.0),
+                      size: (short * 0.42).clamp(7.0, 24.0),
                     ),
                   ),
                 ),
@@ -1190,7 +1342,10 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
       'tile': [tile.top, tile.bottom],
       'side': side,
     });
-    setState(() => _selected = null);
+    setState(() {
+      _selected = null;
+      _stagedTile = null;
+    });
   }
 
   @override
@@ -1201,24 +1356,24 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     return _LobbyEntrance(child: _buildMatchmaking());
   }
 
-  /// Four 2v2 seats in join order (seat index = team slot: even = blue,
-  /// odd = red). Unknown players show as open seats.
-  List<_LobbySeat> _lobbySeats() {
-    final seats = <_LobbySeat>[];
+  /// Four 2v2 seats in join order (even = green, odd = red).
+  List<MatchmakingSeatData> _lobbySeats() {
+    final seats = <MatchmakingSeatData>[];
     for (var i = 0; i < 4; i++) {
       if (i < _queuePlayers.length) {
         final p = _queuePlayers[i];
         seats.add(
-          _LobbySeat(
+          MatchmakingSeatData(
             name: (p['name'] ?? 'Player').toString(),
             you: p['you'] == true,
             bot: p['bot'] == true,
+            level: (p['level'] as num?)?.toInt() ?? -1,
           ),
         );
       } else if (_queuePlayers.isEmpty && i == 0) {
-        seats.add(_LobbySeat(name: _lobbyName, you: true));
+        seats.add(MatchmakingSeatData(name: _lobbyName, you: true));
       } else {
-        seats.add(const _LobbySeat());
+        seats.add(const MatchmakingSeatData());
       }
     }
     return seats;
@@ -1228,7 +1383,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     final typed = _nameController.text.trim();
     if (typed.isNotEmpty) return typed;
     final saved = PlayerProfile.instance.name.trim();
-    return saved.isEmpty ? 'YOU' : saved;
+    return saved.isEmpty ? tr('YOU') : saved;
   }
 
   Widget _buildMatchmaking() {
@@ -1250,35 +1405,27 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
         child: SafeArea(
           child: Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(18),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
+                constraints: const BoxConstraints(maxWidth: 500),
                 child: ArcadePanel(
-                  radius: 26,
-                  padding: const EdgeInsets.all(24),
+                  radius: 28,
+                  padding: const EdgeInsets.all(18),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const _LobbyHeader(),
-                      const SizedBox(height: 14),
-                      _TeamBoard(seats: _lobbySeats()),
-                      const SizedBox(height: 10),
-                      Text(
-                        'We’ll wait 20 seconds for players, then fill any open seats with bots.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: ArcadeColors.navy.withValues(alpha: 0.7),
-                          fontSize: 11.5,
-                          height: 1.4,
-                        ),
-                      ),
+                      const SizedBox(height: 16),
+                      MatchmakingTeamBoard(seats: _lobbySeats()),
+                      const SizedBox(height: 12),
+                      const _MatchmakingHint(),
                       const SizedBox(height: 18),
                       if (!widget.autoJoin && !joining) ...[
                         TextField(
                           controller: _nameController,
                           maxLength: 16,
                           decoration: InputDecoration(
-                            labelText: 'Player name',
+                            labelText: tr('Player name'),
                             filled: true,
                             fillColor: Colors.white,
                             border: OutlineInputBorder(
@@ -1290,8 +1437,8 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                         TextField(
                           controller: _serverController,
                           decoration: InputDecoration(
-                            labelText: 'Game server host',
-                            hintText: 'domino-server.taild9d968.ts.net',
+                            labelText: tr('Game server host'),
+                            hintText: 'domino.sahla4eco.com',
                             filled: true,
                             fillColor: Colors.white,
                             border: OutlineInputBorder(
@@ -1303,7 +1450,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                         TextField(
                           controller: _usernameController,
                           decoration: InputDecoration(
-                            labelText: 'Account username',
+                            labelText: tr('Account username'),
                             filled: true,
                             fillColor: Colors.white,
                             border: OutlineInputBorder(
@@ -1316,7 +1463,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                           controller: _passwordController,
                           obscureText: true,
                           decoration: InputDecoration(
-                            labelText: 'Account password',
+                            labelText: tr('Account password'),
                             filled: true,
                             fillColor: Colors.white,
                             border: OutlineInputBorder(
@@ -1338,7 +1485,10 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                               child: _MiniButton(
                                 'REGISTER',
                                 () => _sendAuth('register'),
-                                const [ArcadeColors.skyTop, ArcadeColors.skyMid],
+                                const [
+                                  ArcadeColors.skyTop,
+                                  ArcadeColors.skyMid,
+                                ],
                                 ArcadeColors.skyDeep,
                               ),
                             ),
@@ -1359,13 +1509,18 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                               child: _MiniButton(
                                 'RANKS',
                                 () {
-                                  _ensureConnected().then((_) {
-                                    _send({'type': 'leaderboard'});
-                                  }).catchError((error) {
-                                    _connectionFailed(error);
-                                  });
+                                  _ensureConnected()
+                                      .then((_) {
+                                        _send({'type': 'leaderboard'});
+                                      })
+                                      .catchError((error) {
+                                        _connectionFailed(error);
+                                      });
                                 },
-                                const [ArcadeColors.gold, ArcadeColors.goldDeep],
+                                const [
+                                  ArcadeColors.gold,
+                                  ArcadeColors.goldDeep,
+                                ],
                                 ArcadeColors.goldEdge,
                                 textColor: ArcadeColors.navy,
                               ),
@@ -1374,7 +1529,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Coins: $_coins   Gems: $_gems',
+                          '${tr('Coins:')} $_coins   ${tr('Gems:')} $_gems',
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 8),
@@ -1382,7 +1537,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                           children: [
                             Expanded(
                               child: _MiniButton(
-                                'AD +50 COINS',
+                                '${tr('AD')} +50 ${tr('COINS')}',
                                 () => _watchAd('coins'),
                                 const [
                                   ArcadeColors.green,
@@ -1394,7 +1549,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                             const SizedBox(width: 8),
                             Expanded(
                               child: _MiniButton(
-                                'AD +5 GEMS',
+                                '${tr('AD')} +5 ${tr('GEMS')}',
                                 () => _watchAd('gems'),
                                 const [
                                   ArcadeColors.aqua,
@@ -1415,9 +1570,9 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                               ArcadeColors.greenDeep,
                             ],
                             edgeColor: ArcadeColors.greenEdge,
-                            child: const Center(
+                            child: Center(
                               child: Text(
-                                'JOIN MATCHMAKING',
+                                tr('JOIN MATCHMAKING'),
                                 style: TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.w900,
@@ -1446,8 +1601,8 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                               ArcadeColors.frost,
                             ],
                             edgeColor: ArcadeColors.frostEdge,
-                            child: const Text(
-                              'CANCEL',
+                            child: Text(
+                              tr('CANCEL'),
                               style: TextStyle(
                                 color: ArcadeColors.navy,
                                 fontSize: 13,
@@ -1461,7 +1616,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                       if (_error != null) ...[
                         const SizedBox(height: 14),
                         Text(
-                          _error!,
+                          tr(_error!),
                           textAlign: TextAlign.center,
                           style: const TextStyle(color: Colors.red),
                         ),
@@ -1471,7 +1626,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                           padding: const EdgeInsets.only(top: 16),
                           child: TextButton(
                             onPressed: _leave,
-                            child: const Text('BACK'),
+                            child: Text(tr('BACK')),
                           ),
                         ),
                     ],
@@ -1514,114 +1669,116 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                   key: _tableKey,
                   clipBehavior: Clip.hardEdge,
                   children: [
-                  const Positioned.fill(child: _FeltBackground()),
-                  Positioned.fill(
-                    child: DragTarget<DominoTile>(
-                      onWillAcceptWithDetails: (details) {
-                        if (!_myTurn || _animating) return false;
-                        final left = _fitsEnd(details.data, 'left');
-                        final right = _fitsEnd(details.data, 'right');
-                        return left != right;
-                      },
-                      onAcceptWithDetails: (details) {
-                        final left = _fitsEnd(details.data, 'left');
-                        _play(
-                          details.data,
-                          left ? 'left' : 'right',
-                          fromRect: Rect.fromLTWH(
-                            details.offset.dx,
-                            details.offset.dy,
-                            40,
-                            88,
-                          ),
-                        );
-                      },
-                      builder: (context, candidate, rejected) =>
-                          const SizedBox.expand(),
-                    ),
-                  ),
-                  if (_seat >= 0 && players.length == 4) ...[
-                    Positioned(
-                      top: 4,
-                      left: 0,
-                      right: 0,
-                      child: _opponent(
-                        (_seat + 2) % 4,
-                        players,
-                        counts,
-                        Axis.horizontal,
-                        layoutIndex: 2,
-                        avatarKey: _topAvatarKey,
-                      ),
-                    ),
-                    Positioned(
-                      left: 0,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: _opponent(
-                          (_seat + 1) % 4,
-                          players,
-                          counts,
-                          Axis.vertical,
-                          layoutIndex: 1,
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      right: 0,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: _opponent(
-                          (_seat + 3) % 4,
-                          players,
-                          counts,
-                          Axis.vertical,
-                          layoutIndex: 3,
-                        ),
-                      ),
-                    ),
-                  ],
-                  Positioned.fill(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(42, 39, 42, 11),
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Opacity(
-                            opacity: _revealing ? 0 : 1,
-                            child: GameBoard(
-                              key: _boardKey,
-                              board: _board,
-                              // Same snake layout as practice.
-                              smart: true,
-                              topRun: _topRun,
-                              bottomRun: _bottomRun,
-                              tileBuilder:
-                                  (
-                                    tile, {
-                                    required bool horizontal,
-                                    required bool isFlipped,
-                                    required double scale,
-                                  }) {
-                                    // A little air keeps the sprite's
-                                    // shadow and side off the neighbour.
-                                    return SpriteDominoTile(
-                                      tile: tile,
-                                      horizontal: horizontal,
-                                      isFlipped: isFlipped,
-                                      scale: scale * 0.98,
-                                    );
-                                  },
+                    const Positioned.fill(child: _FeltBackground()),
+                    Positioned.fill(
+                      child: DragTarget<DominoTile>(
+                        onWillAcceptWithDetails: (details) {
+                          if (!_myTurn || _animating) return false;
+                          final left = _fitsEnd(details.data, 'left');
+                          final right = _fitsEnd(details.data, 'right');
+                          return left != right;
+                        },
+                        onAcceptWithDetails: (details) {
+                          final left = _fitsEnd(details.data, 'left');
+                          _play(
+                            details.data,
+                            left ? 'left' : 'right',
+                            fromRect: Rect.fromLTWH(
+                              details.offset.dx,
+                              details.offset.dy,
+                              40,
+                              88,
                             ),
-                          ),
-                        ],
+                          );
+                        },
+                        builder: (context, candidate, rejected) =>
+                            const SizedBox.expand(),
                       ),
                     ),
-                  ),
-                  ..._endTargets(),
-                ],
+                    if (_seat >= 0 && players.length == 4) ...[
+                      Positioned(
+                        top: 4,
+                        left: 0,
+                        right: 0,
+                        child: _opponent(
+                          (_seat + 2) % 4,
+                          players,
+                          counts,
+                          Axis.horizontal,
+                          layoutIndex: 2,
+                          avatarKey: _topAvatarKey,
+                        ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        child: Center(
+                          child: _opponent(
+                            (_seat + 1) % 4,
+                            players,
+                            counts,
+                            Axis.vertical,
+                            layoutIndex: 1,
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 0,
+                        top: 0,
+                        bottom: 0,
+                        child: Center(
+                          child: _opponent(
+                            (_seat + 3) % 4,
+                            players,
+                            counts,
+                            Axis.vertical,
+                            layoutIndex: 3,
+                          ),
+                        ),
+                      ),
+                    ],
+                    Positioned.fill(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(42, 39, 42, 11),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Opacity(
+                              opacity: _revealing ? 0 : 1,
+                              child: GameBoard(
+                                key: _boardKey,
+                                board: _board,
+                                // Same snake layout as practice.
+                                smart: true,
+                                topRun: _topRun,
+                                bottomRun: _bottomRun,
+                                maxScale: _scaleCeiling,
+                                onScale: _noteScale,
+                                tileBuilder:
+                                    (
+                                      tile, {
+                                      required bool horizontal,
+                                      required bool isFlipped,
+                                      required double scale,
+                                    }) {
+                                      // A little air keeps the sprite's
+                                      // shadow and side off the neighbour.
+                                      return SpriteDominoTile(
+                                        tile: tile,
+                                        horizontal: horizontal,
+                                        isFlipped: isFlipped,
+                                        scale: scale * 0.98,
+                                      );
+                                    },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    ..._endTargets(),
+                  ],
                 ),
               ),
             ),
@@ -1644,6 +1801,11 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                 },
                 onAvatarTap: _openEmotes,
                 avatarKey: _rackAvatarKey,
+                playerName: _playerName(_seat, players),
+                team: (_seat < 0 ? 0 : _seat) % 2,
+                level: PlayerProfile.instance.level,
+                stagedTile: _stagedTile,
+                frameAsset: PlayerProfile.instance.frameAsset,
               ),
             ),
           ],
@@ -1662,6 +1824,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   }) {
     final data = players[seat] as Map;
     final handCount = (counts[seat] as num).toInt();
+    final seatLevel = (data['level'] as num?)?.toInt() ?? 0;
     final player = Player(
       name: data['name']?.toString() ?? 'Player ${seat + 1}',
       team: seat % 2,
@@ -1678,13 +1841,27 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
         direction: direction,
         hideTiles: _revealing,
         avatarKey: avatarKey,
+        level: seatLevel,
+        hasStagedTile: seat < _stagedSeats.length && _stagedSeats[seat],
+        onAvatarTap: () => _requestPlayerStats(seat),
       ),
     );
   }
 
+  void _requestPlayerStats(int seat) {
+    _send({'type': 'player_stats', 'seat': seat});
+  }
+
+  void _showStatsFromServer(Map<String, dynamic> message) {
+    if (!mounted) return;
+    final seat = (message['seat'] as num?)?.toInt() ?? 0;
+    final data = PlayerStatsData.fromMap(message, team: seat % 2);
+    showPlayerStats(context, data);
+  }
+
   String _playerName(int seat, List<dynamic> players) {
-    if (seat < 0 || seat >= players.length) return 'PLAYER';
-    return ((players[seat] as Map)['name'] ?? 'PLAYER')
+    if (seat < 0 || seat >= players.length) return tr('PLAYER');
+    return ((players[seat] as Map)['name'] ?? tr('PLAYER'))
         .toString()
         .toUpperCase();
   }
@@ -1706,68 +1883,77 @@ class _LobbyHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 62,
+      height: 82,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(21),
         gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            ArcadeColors.skyTop,
-            ArcadeColors.skyMid,
-            ArcadeColors.skyDeep,
-          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF173F7A), ArcadeColors.navy, ArcadeColors.navyDeep],
         ),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.55), width: 1.5),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.32),
+          width: 1,
+        ),
         boxShadow: [
           BoxShadow(
-            color: ArcadeColors.navyDeep.withValues(alpha: 0.45),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
+            color: ArcadeColors.navyDeep.withValues(alpha: 0.38),
+            blurRadius: 16,
+            offset: const Offset(0, 7),
           ),
         ],
       ),
       child: Stack(
         children: [
+          Positioned(
+            right: -14,
+            top: -25,
+            child: Icon(
+              Icons.sports_esports_rounded,
+              size: 118,
+              color: Colors.white.withValues(alpha: 0.045),
+            ),
+          ),
           Positioned.fill(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: FractionallySizedBox(
-                  heightFactor: 0.5,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.white.withValues(alpha: 0.38),
-                          Colors.white.withValues(alpha: 0),
-                        ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Row(
+                children: [
+                  _HeaderIcon(),
+                  SizedBox(width: 13),
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        tr('ONLINE  •  2V2'),
+                        style: TextStyle(
+                          color: ArcadeColors.gold,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.8,
+                        ),
                       ),
-                    ),
+                      SizedBox(height: 3),
+                      Text(
+                        tr('FIND A MATCH'),
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.3,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
+                  Spacer(),
+                  Icon(
+                    Icons.wifi_tethering_rounded,
+                    color: Color(0xFF65E6A7),
+                    size: 22,
+                  ),
+                ],
               ),
-            ),
-          ),
-          const Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.groups_rounded, color: Colors.white, size: 26),
-                SizedBox(width: 8),
-                Text(
-                  'FIND A MATCH',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 2,
-                  ),
-                ),
-              ],
             ),
           ),
         ],
@@ -1776,240 +1962,60 @@ class _LobbyHeader extends StatelessWidget {
   }
 }
 
-/// Blue team on top, red team below, two seats each.
-class _TeamBoard extends StatelessWidget {
-  final List<_LobbySeat> seats;
-
-  const _TeamBoard({required this.seats});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        _TeamPanel(
-          title: 'BLUE TEAM',
-          color: ArcadeColors.skyDeep,
-          seats: [seats[0], seats[2]],
-        ),
-        const SizedBox(height: 10),
-        _TeamPanel(
-          title: 'RED TEAM',
-          color: const Color(0xFFD32F2F),
-          seats: [seats[1], seats[3]],
-        ),
-      ],
-    );
-  }
-}
-
-class _TeamPanel extends StatelessWidget {
-  final String title;
-  final Color color;
-  final List<_LobbySeat> seats;
-
-  const _TeamPanel({
-    required this.title,
-    required this.color,
-    required this.seats,
-  });
+class _HeaderIcon extends StatelessWidget {
+  const _HeaderIcon();
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+      width: 46,
+      height: 46,
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: color.withValues(alpha: 0.28), width: 1.2),
+        color: Colors.white.withValues(alpha: 0.11),
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: color,
-                  boxShadow: [
-                    BoxShadow(
-                      color: color.withValues(alpha: 0.6),
-                      blurRadius: 6,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                title,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.3,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                '2v2',
-                style: TextStyle(
-                  color: color.withValues(alpha: 0.7),
-                  fontSize: 9,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(child: _SeatSlot(seat: seats[0], color: color)),
-              const SizedBox(width: 8),
-              Expanded(child: _SeatSlot(seat: seats[1], color: color)),
-            ],
-          ),
-        ],
-      ),
+      child: const Icon(Icons.groups_rounded, color: Colors.white, size: 26),
     );
   }
 }
 
-class _SeatCard extends StatelessWidget {
-  final _LobbySeat seat;
-  final Color color;
-
-  const _SeatCard({super.key, required this.seat, required this.color});
+class _MatchmakingHint extends StatelessWidget {
+  const _MatchmakingHint();
 
   @override
   Widget build(BuildContext context) {
-    final empty = seat.name.isEmpty;
-    final avatarColor = seat.you
-        ? PlayerProfile.instance.avatar.color
-        : _colorForName(seat.name, color);
-    final initial = seat.name.isEmpty
-        ? '?'
-        : seat.name.substring(0, 1).toUpperCase();
-
     return Container(
-      height: 58,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.white, Color(0xFFEAF5FF)],
-        ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: seat.you ? ArcadeColors.gold : Colors.white,
-          width: seat.you ? 2 : 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: ArcadeColors.navy.withValues(alpha: 0.16),
-            blurRadius: 6,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        color: ArcadeColors.navy.withValues(alpha: 0.045),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: ArcadeColors.navy.withValues(alpha: 0.07)),
       ),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: empty ? ArcadeColors.navy.withValues(alpha: 0.08) : null,
-              gradient: empty
-                  ? null
-                  : LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        Color.lerp(avatarColor, Colors.white, 0.35)!,
-                        avatarColor,
-                        Color.lerp(avatarColor, Colors.black, 0.28)!,
-                      ],
-                    ),
-              border: Border.all(
-                color: empty
-                    ? color.withValues(alpha: 0.35)
-                    : Colors.white,
-                width: 1.6,
-              ),
-            ),
-            child: Center(
-              child: empty
-                  ? Icon(
-                      Icons.person_add_alt_1_rounded,
-                      color: color.withValues(alpha: 0.55),
-                      size: 16,
-                    )
-                  : Text(
-                      initial,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-            ),
+          const Icon(
+            Icons.timer_outlined,
+            size: 15,
+            color: ArcadeColors.skyDeep,
           ),
           const SizedBox(width: 7),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  empty ? 'OPEN SEAT' : seat.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: empty
-                        ? ArcadeColors.navy.withValues(alpha: 0.45)
-                        : ArcadeColors.navy,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  empty
-                      ? 'WAITING…'
-                      : seat.you
-                      ? 'YOU'
-                      : seat.bot
-                      ? 'BOT'
-                      : 'PLAYER',
-                  style: TextStyle(
-                    color: seat.you
-                        ? ArcadeColors.goldEdge
-                        : color.withValues(alpha: 0.85),
-                    fontSize: 8.5,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-              ],
+          Flexible(
+            child: Text(
+              tr('20 seconds to find players · bots fill open seats'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: ArcadeColors.navy.withValues(alpha: 0.72),
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
       ),
     );
   }
-}
-
-/// Stable avatar colour per player name (the server does not send avatars yet).
-Color _colorForName(String name, Color fallback) {
-  if (name.isEmpty) return fallback;
-  var hash = 0;
-  for (final unit in name.codeUnits) {
-    hash = (hash * 31 + unit) & 0x7fffffff;
-  }
-  return kAvatars[hash % kAvatars.length].color;
 }
 
 /// Queue status strip: countdown + filled seats.
@@ -2028,47 +2034,106 @@ class _QueueStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     final connecting = phase == 'connecting';
     final starting = phase == 'playing';
+    final title = connecting
+        ? tr('CONNECTING')
+        : starting
+        ? tr('MATCH FOUND')
+        : tr('SEARCHING FOR PLAYERS');
+    final detail = connecting
+        ? tr('Reaching the game server…')
+        : starting
+        ? tr('Preparing your table…')
+        : '${tr('Bots fill open seats in')} ${secondsRemaining}${tr('s')}';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.78),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white, width: 1.2),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF173F7A), ArcadeColors.navyDeep],
+        ),
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
         boxShadow: [
           BoxShadow(
-            color: ArcadeColors.navy.withValues(alpha: 0.12),
-            blurRadius: 8,
+            color: ArcadeColors.navy.withValues(alpha: 0.2),
+            blurRadius: 10,
             offset: const Offset(0, 4),
           ),
         ],
       ),
       child: Row(
         children: [
-          if (connecting || starting)
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 3,
-                valueColor: AlwaysStoppedAnimation(ArcadeColors.skyDeep),
-                backgroundColor: Color(0x1A0B2A5B),
-              ),
-            )
-          else
-            _CountdownRing(fraction: secondsRemaining / 20),
+          SizedBox(
+            width: 38,
+            height: 38,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (connecting || starting)
+                  const SizedBox(
+                    width: 30,
+                    height: 30,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      valueColor: AlwaysStoppedAnimation(ArcadeColors.gold),
+                      backgroundColor: Color(0x33FFFFFF),
+                    ),
+                  )
+                else
+                  _CountdownRing(fraction: secondsRemaining / 20),
+                if (!connecting && !starting)
+                  Text(
+                    '$waiting',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+              ],
+            ),
+          ),
           const SizedBox(width: 12),
           Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  detail,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.7),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+            ),
             child: Text(
-              connecting
-                  ? 'CONNECTING TO THE PC…'
-                  : starting
-                  ? 'STARTING YOUR GAME…'
-                  : '$secondsRemaining s  •  $waiting/4 PLAYERS',
+              '$waiting/4',
               style: const TextStyle(
-                color: ArcadeColors.navy,
-                fontSize: 12,
+                color: ArcadeColors.gold,
+                fontSize: 11,
                 fontWeight: FontWeight.w900,
-                letterSpacing: 0.6,
               ),
             ),
           ),
@@ -2104,7 +2169,7 @@ class _MiniButton extends StatelessWidget {
       faceColors: faceColors,
       edgeColor: edgeColor,
       child: Text(
-        label,
+        tr(label),
         style: TextStyle(
           color: textColor,
           fontSize: 10.5,
@@ -2114,15 +2179,6 @@ class _MiniButton extends StatelessWidget {
       ),
     );
   }
-}
-
-/// One 2v2 seat in the lobby board.
-class _LobbySeat {
-  final String name;
-  final bool you;
-  final bool bot;
-
-  const _LobbySeat({this.name = '', this.you = false, this.bot = false});
 }
 
 /// One-shot fade + rise + slight scale when the lobby opens.
@@ -2152,35 +2208,6 @@ class _LobbyEntrance extends StatelessWidget {
 }
 
 /// Seat slot that pops its card in when a player joins the queue.
-class _SeatSlot extends StatelessWidget {
-  final _LobbySeat seat;
-  final Color color;
-
-  const _SeatSlot({required this.seat, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 300),
-      switchOutCurve: Curves.easeIn,
-      transitionBuilder: (child, animation) {
-        final scale = Tween<double>(begin: 0.72, end: 1).animate(
-          CurvedAnimation(parent: animation, curve: Curves.easeOutBack),
-        );
-        return FadeTransition(
-          opacity: animation,
-          child: ScaleTransition(scale: scale, child: child),
-        );
-      },
-      child: _SeatCard(
-        key: ValueKey('${seat.name}|${seat.you}|${seat.bot}'),
-        seat: seat,
-        color: color,
-      ),
-    );
-  }
-}
-
 /// 20-second ring that drains smoothly, amber then red near the end.
 class _CountdownRing extends StatelessWidget {
   final double fraction;

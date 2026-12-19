@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'ad_service.dart';
+import 'frame_catalog.dart';
 import 'player_profile.dart';
 
 class AccountService extends ChangeNotifier {
@@ -16,16 +18,26 @@ class AccountService extends ChangeNotifier {
 
   String get _host {
     final base = Uri.base.host;
-    return base.isEmpty ? 'domino-server.taild9d968.ts.net' : base;
+    return base.isEmpty ? 'domino.sahla4eco.com' : base;
   }
 
   bool get isLocal =>
       _host == '127.0.0.1' || _host == 'localhost' || _host == '0.0.0.0';
 
   Uri get _uri {
-    final scheme = isLocal ? 'ws' : 'wss';
-    final port = isLocal ? 8080 : null;
-    return Uri(scheme: scheme, host: _host, port: port);
+    final base = Uri.base;
+    if (isLocal) {
+      return Uri(scheme: 'ws', host: _host, port: 8080);
+    }
+    // Local LAN pages (http://<ip>:8080) talk straight to the same port.
+    if (base.scheme == 'http' && base.port != 443) {
+      return Uri(
+        scheme: 'ws',
+        host: _host,
+        port: base.port == 80 ? 8080 : base.port,
+      );
+    }
+    return Uri(scheme: 'wss', host: _host);
   }
 
   int? userId;
@@ -52,8 +64,47 @@ class AccountService extends ChangeNotifier {
   /// suite never opens a real socket (which leaves a pending connect timer).
   bool autoConnect = true;
 
+  SharedPreferences? _prefs;
+  bool _sessionLoaded = false;
+
+  /// Restores a saved login token so the account (and its real level/XP)
+  /// survives app restarts. Safe to call more than once.
+  Future<void> loadSession() async {
+    if (_sessionLoaded) return;
+    _sessionLoaded = true;
+    try {
+      _prefs = await SharedPreferences.getInstance();
+      token = _prefs!.getString('session.token');
+      username = _prefs!.getString('session.username');
+      userId = _prefs!.getInt('session.userId');
+    } catch (_) {
+      // No persistence available: stay logged out.
+    }
+  }
+
+  Future<void> _saveSession() async {
+    final p = _prefs;
+    if (p == null) return;
+    if (token == null) {
+      await p.remove('session.token');
+    } else {
+      await p.setString('session.token', token!);
+    }
+    if (username == null) {
+      await p.remove('session.username');
+    } else {
+      await p.setString('session.username', username!);
+    }
+    if (userId == null) {
+      await p.remove('session.userId');
+    } else {
+      await p.setInt('session.userId', userId!);
+    }
+  }
+
   Future<void> connect() async {
     if (!autoConnect) return;
+    await loadSession();
     if (_channel != null) return;
     try {
       final ch = WebSocketChannel.connect(_uri);
@@ -73,6 +124,11 @@ class AccountService extends ChangeNotifier {
       await ch.ready;
       connected = true;
       notifyListeners();
+      // Silent auto-login when a previous session token was saved.
+      final savedToken = token;
+      if (savedToken != null && savedToken.isNotEmpty) {
+        _send({'type': 'login_token', 'token': savedToken});
+      }
     } catch (e) {
       error = '$e';
       notifyListeners();
@@ -89,15 +145,41 @@ class AccountService extends ChangeNotifier {
     switch (m['type']) {
       case 'auth':
         if (m['ok'] == true) {
-          userId = (m['userId'] as num?)?.toInt();
+          final authenticatedUserId = (m['userId'] as num?)?.toInt();
+          if (userId != authenticatedUserId) {
+            missions = [];
+            PlayerProfile.instance.setUnlockedFrameAssets(const []);
+          }
+          userId = authenticatedUserId;
           token = m['token']?.toString();
           username = m['username']?.toString();
           error = null;
+          PlayerProfile.instance.setLevel(
+            (m['level'] as num?)?.toInt() ?? 0,
+            (m['xp'] as num?)?.toInt() ?? 0,
+          );
+          // Merge any guest-only progress (not logged in) into this account.
+          final pending = PlayerProfile.instance;
+          if (pending.hasPendingProgress) {
+            _send({
+              'type': 'merge_progress',
+              'games': pending.pendingGames,
+              'wins': pending.pendingWins,
+              'losses': pending.pendingLosses,
+              'xp': pending.pendingXp,
+              'coins': pending.pendingCoins,
+            });
+          }
+          _saveSession();
           requestWallet();
           requestSettings();
+          requestProfile();
         } else {
           error = m['message']?.toString() ?? 'Auth failed';
         }
+        break;
+      case 'progress_merged':
+        PlayerProfile.instance.clearPendingProgress();
         break;
       case 'wallet':
         coins = (m['coins'] as num?)?.toInt() ?? coins;
@@ -110,6 +192,12 @@ class AccountService extends ChangeNotifier {
         wins = (m['wins'] as num?)?.toInt() ?? wins;
         losses = (m['losses'] as num?)?.toInt() ?? losses;
         totalScore = (m['totalScore'] as num?)?.toInt() ?? totalScore;
+        if (m['level'] != null) {
+          PlayerProfile.instance.setLevel(
+            (m['level'] as num).toInt(),
+            (m['xp'] as num?)?.toInt(),
+          );
+        }
         _syncProfile();
         break;
       case 'settings':
@@ -132,6 +220,16 @@ class AccountService extends ChangeNotifier {
         missions = (m['missions'] as List? ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
+        final claimedMissionKeys = missions
+            .where((mission) => mission['claimed'] == true)
+            .map((mission) => mission['key']?.toString())
+            .whereType<String>()
+            .toSet();
+        PlayerProfile.instance.setUnlockedFrameAssets(
+          kFrames
+              .where((frame) => claimedMissionKeys.contains(frame.missionKey))
+              .map((frame) => frame.asset),
+        );
         break;
       case 'friends':
         friends = (m['friends'] as List? ?? [])
@@ -140,6 +238,14 @@ class AccountService extends ChangeNotifier {
         break;
       case 'error':
         error = m['message']?.toString();
+        if (error == 'Session expired.') {
+          token = null;
+          userId = null;
+          username = null;
+          missions = [];
+          PlayerProfile.instance.setUnlockedFrameAssets(const []);
+          _saveSession();
+        }
         break;
     }
     notifyListeners();
@@ -179,6 +285,9 @@ class AccountService extends ChangeNotifier {
     coins = 0;
     gems = 0;
     leaderboard = [];
+    missions = [];
+    PlayerProfile.instance.setUnlockedFrameAssets(const []);
+    _saveSession();
     notifyListeners();
   }
 
@@ -188,7 +297,19 @@ class AccountService extends ChangeNotifier {
 
   void requestProfile() => _send({'type': 'profile_get'});
 
-  void updateSettings({bool? sound, bool? music, bool? vibration, bool? hints}) {
+  /// Reports a finished practice match so a logged-in account earns XP/coins
+  /// from it too (practice is excluded from the competitive leaderboard score).
+  void recordPracticeResult({required bool win, required int points}) {
+    if (userId == null) return;
+    _send({'type': 'practice_result', 'win': win, 'points': points});
+  }
+
+  void updateSettings({
+    bool? sound,
+    bool? music,
+    bool? vibration,
+    bool? hints,
+  }) {
     this.sound = sound ?? this.sound;
     this.music = music ?? this.music;
     this.vibration = vibration ?? this.vibration;

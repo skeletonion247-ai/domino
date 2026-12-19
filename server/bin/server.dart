@@ -5,15 +5,53 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import 'package:domino_server/progression.dart';
+
 const int kTargetScore = 100;
 
 const List<Map<String, dynamic>> kMissions = [
-  {'key': 'play3', 'title': 'Play 3 matches', 'subtitle': 'Block, draw or fives', 'target': 3, 'reward': 250},
-  {'key': 'win2', 'title': 'Win 2 matches in a row', 'subtitle': 'Any mode', 'target': 2, 'reward': 400},
-  {'key': 'doubles5', 'title': 'Play 5 doubles', 'subtitle': 'Place a double in any match', 'target': 5, 'reward': 200},
-  {'key': 'score100', 'title': 'Score 100 points', 'subtitle': 'Team score across matches', 'target': 100, 'reward': 350},
-  {'key': 'noPass', 'title': 'Finish a hand without passing', 'subtitle': 'No passes in one hand', 'target': 1, 'reward': 300},
-  {'key': 'inviteFriend', 'title': 'Invite a friend', 'subtitle': 'Share your code once', 'target': 1, 'reward': 500},
+  {
+    'key': 'play3',
+    'title': 'Play 3 matches',
+    'subtitle': 'Block, draw or fives',
+    'target': 3,
+    'reward': 250
+  },
+  {
+    'key': 'win2',
+    'title': 'Win 2 matches in a row',
+    'subtitle': 'Any mode',
+    'target': 2,
+    'reward': 400
+  },
+  {
+    'key': 'doubles5',
+    'title': 'Play 5 doubles',
+    'subtitle': 'Place a double in any match',
+    'target': 5,
+    'reward': 200
+  },
+  {
+    'key': 'score100',
+    'title': 'Score 100 points',
+    'subtitle': 'Team score across matches',
+    'target': 100,
+    'reward': 350
+  },
+  {
+    'key': 'noPass',
+    'title': 'Finish a hand without passing',
+    'subtitle': 'No passes in one hand',
+    'target': 1,
+    'reward': 300
+  },
+  {
+    'key': 'inviteFriend',
+    'title': 'Invite a friend',
+    'subtitle': 'Share your code once',
+    'target': 1,
+    'reward': 500
+  },
 ];
 const int kPlayersPerRoom = 4;
 const int kHandSize = 7;
@@ -54,6 +92,9 @@ class Client {
   bool inQueue = false;
   int? userId;
   String? token;
+  int level = 0;
+  int xp = 0;
+
   /// Stable id sent by the app, so a player can rejoin after leaving.
   String? clientId;
 
@@ -74,6 +115,7 @@ class Client {
 class Room {
   final int id;
   final List<Client?> seats;
+  final List<bool> stagedSeats = List<bool>.filled(4, false);
   final List<List<Tile>> hands = List.generate(4, (_) => <Tile>[]);
   final List<Placed> board = [];
   final List<int> scores = [0, 0];
@@ -85,6 +127,7 @@ class Room {
   String? lastMessage;
   int? winningTeam;
   bool matchRecorded = false;
+
   /// Set when the previous hand was won outright: that seat starts the next
   /// hand and may open with any tile.
   int? nextStarter;
@@ -114,6 +157,7 @@ class Room {
   void _deal() {
     freeOpening = false;
     nextStarter = null;
+    stagedSeats.fillRange(0, stagedSeats.length, false);
     final tiles = _set();
     for (var i = 0; i < 4; i++) {
       hands[i] = tiles.sublist(i * kHandSize, (i + 1) * kHandSize);
@@ -214,8 +258,9 @@ class Room {
 
   void playBotTurn() {
     if (status != 'playing' || !isBotTurn) return;
-    // Opening move: the bot must play its highest double.
-    if (boardEmpty) {
+    // Forced opening (first hand / after a draw): the bot must play its
+    // highest double. After a normal win the opener is free to choose.
+    if (boardEmpty && !freeOpening) {
       final doubles = hands[turn].where((t) => t.isDouble).toList()
         ..sort((a, b) => b.a.compareTo(a.a));
       if (doubles.isNotEmpty) {
@@ -303,6 +348,23 @@ class Room {
     }
   }
 
+  /// Publishes readiness only. Never includes the staged tile or its index.
+  void setStaged(int seat, bool ready) {
+    if (seat < 0 || seat >= stagedSeats.length || stagedSeats[seat] == ready) {
+      return;
+    }
+    stagedSeats[seat] = ready;
+    for (final client in seats) {
+      if (client == null || !client.alive) continue;
+      client.send({
+        'type': 'staged',
+        'stagedSeats': List<bool>.of(stagedSeats),
+      });
+    }
+  }
+
+  void clearStaged() => stagedSeats.fillRange(0, stagedSeats.length, false);
+
   void broadcast(String type, {String? message}) {
     final note = message ?? lastMessage;
     lastMessage = null;
@@ -313,11 +375,20 @@ class Room {
         'type': type,
         'room': id,
         'you': seat,
+        // This client's own progression (per-client, not shared). Only send it
+        // for authenticated accounts so a guest's local progress is not reset.
+        if (client.userId != null) 'level': client.level,
+        if (client.userId != null) 'xp': client.xp,
         'turn': turn,
         'status': status,
         'scores': scores,
         'left': left,
         'right': right,
+        // True when the current opener may lead with any tile (winner of the
+        // previous hand). False on the first hand and after a draw, when the
+        // 6-6 owner opens.
+        'freeOpening': freeOpening,
+        'stagedSeats': List<bool>.of(stagedSeats),
         'board': board.map((p) => p.toJson()).toList(),
         'hand': hands[seat].map((t) => t.toJson()).toList(),
         'counts': [for (final h in hands) h.length],
@@ -332,6 +403,7 @@ class Room {
               'seat': i,
               'team': i % 2,
               'bot': seats[i] == null,
+              'level': seats[i]?.level ?? -1,
             },
         ],
         if (note != null) 'message': note,
@@ -346,13 +418,13 @@ class Server {
   final Map<int, Client> onlineUsers = {};
   final Map<Room, Timer> _botTimers = {};
   final Map<Room, Timer> _handoverTimers = {};
+
   /// Seats a player left while the game kept running: clientId -> room/seat.
   final Map<String, ({int roomId, int seat, String name})> _savedSeats = {};
   int _nextRoom = 1;
   Timer? _matchmakingTimer;
   DateTime? _matchDeadline;
   late Database db;
-  final String _appBuild = Platform.environment['APP_BUILD'] ?? '0.1.0+2';
 
   void _initDb() {
     final path = Platform.environment['DB_PATH'] ?? 'data/domino.db';
@@ -395,8 +467,26 @@ class Server {
       );
     ''');
     try {
-      db.execute('ALTER TABLE stats ADD COLUMN win_streak INTEGER NOT NULL DEFAULT 0');
+      db.execute(
+          'ALTER TABLE stats ADD COLUMN win_streak INTEGER NOT NULL DEFAULT 0');
     } catch (_) {}
+    try {
+      db.execute(
+          'ALTER TABLE users ADD COLUMN level INTEGER NOT NULL DEFAULT 1');
+    } catch (_) {}
+    try {
+      db.execute('ALTER TABLE users ADD COLUMN xp INTEGER NOT NULL DEFAULT 0');
+    } catch (_) {}
+    // Persistent login sessions. A token survives server restarts, so the app
+    // can auto-login and always show the real account level/XP.
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS sessions (
+        token TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id)
+      );
+    ''');
     db.execute('''
       CREATE TABLE IF NOT EXISTS settings (
         user_id INTEGER PRIMARY KEY,
@@ -480,22 +570,6 @@ class Server {
       await _serveStatic(request);
     }
   }
-
-  String _apkBanner() => '''
-<style>
-#apk-dl{position:fixed;right:14px;bottom:14px;z-index:99999;display:flex;align-items:center;
- gap:8px;padding:10px 16px;border-radius:999px;
- background:linear-gradient(180deg,#ffd84d,#f2a100);color:#0b2a5b;
- font:800 13px system-ui,Segoe UI,Roboto,sans-serif;text-decoration:none;
- box-shadow:0 8px 20px #0007,inset 0 1px 0 #fff9;border:2px solid #fff}
-#apk-dl:hover{filter:brightness(1.06)}
-@media (max-width:620px){#apk-dl{right:10px;bottom:10px;padding:9px 13px;font-size:12px}}
-</style>
-<a id="apk-dl" href="/domino.apk" download="domino.apk">
- <span style="font-size:16px">&#11015;</span>
- <span>Download the Android app (build $_appBuild)</span>
-</a>
-''';
 
   static const String _privacyPage = r'''
 <!DOCTYPE html>
@@ -751,16 +825,11 @@ tick(); setInterval(tick, 5000);
     }
     final ext = path.split('.').last.toLowerCase();
     final isIndex = file.path.endsWith('index.html');
-    request.response.headers.contentType = isIndex
-        ? ContentType.html
-        : _contentType(ext);
+    request.response.headers.contentType =
+        isIndex ? ContentType.html : _contentType(ext);
     if (isIndex) {
-      // Add a floating "download the Android app" link over the game.
-      var html = await file.readAsString();
-      if (!html.contains('id="apk-dl"')) {
-        html = html.replaceFirst('</body>', '${_apkBanner()}</body>');
-      }
-      request.response.write(html);
+      // The app itself renders the Android download link on the main menu.
+      request.response.write(await file.readAsString());
     } else {
       await request.response.addStream(file.openRead());
     }
@@ -823,6 +892,9 @@ tick(); setInterval(tick, 5000);
         case 'login':
           _login(client, message);
           break;
+        case 'login_token':
+          _loginToken(client, message);
+          break;
         case 'leaderboard':
           _leaderboard(client);
           break;
@@ -865,6 +937,15 @@ tick(); setInterval(tick, 5000);
         case 'profile_get':
           _profileGet(client);
           break;
+        case 'player_stats':
+          _playerStats(client, message);
+          break;
+        case 'merge_progress':
+          _mergeProgress(client, message);
+          break;
+        case 'practice_result':
+          _practiceResult(client, message);
+          break;
         case 'join':
           _join(client, message);
           break;
@@ -873,6 +954,9 @@ tick(); setInterval(tick, 5000);
           break;
         case 'play':
           _play(client, message);
+          break;
+        case 'stage':
+          _stage(client, message);
           break;
         case 'pass':
           _pass(client);
@@ -894,6 +978,16 @@ tick(); setInterval(tick, 5000);
 
   void _join(Client client, Map<String, dynamic> message) {
     if (client.inQueue || client.room != null) return;
+
+    // Attach this socket to the logged-in account when it presents a token.
+    // The account/auth socket is separate from the game socket, so without
+    // this the match result cannot be credited to the player.
+    if (client.userId == null) {
+      final rawToken = (message['token'] as String?)?.trim();
+      if (rawToken != null && rawToken.isNotEmpty) {
+        _attachSession(client, rawToken);
+      }
+    }
     if (client.userId == null) {
       final raw = (message['name'] as String?)?.trim() ?? '';
       client.name =
@@ -948,6 +1042,7 @@ tick(); setInterval(tick, 5000);
             'seat': i,
             'team': i % 2,
             'bot': room.seats[i] == null,
+            'level': room.seats[i]?.level ?? -1,
           },
       ],
     });
@@ -1005,6 +1100,7 @@ tick(); setInterval(tick, 5000);
                 'seat': i,
                 'team': i % 2,
                 'bot': room.seats[i] == null,
+                'level': room.seats[i]?.level ?? -1,
               },
           ],
         });
@@ -1030,7 +1126,13 @@ tick(); setInterval(tick, 5000);
         // Queue order matches the seats the room will use, so the lobby can
         // show real avatars/names before the match starts.
         'players': [
-          for (final c in queue) {'name': c.name, 'you': c == queue[i]},
+          for (final c in queue)
+            {
+              'name': c.name,
+              'you': c == queue[i],
+              'bot': false,
+              'level': c.level,
+            },
         ],
       });
     }
@@ -1070,21 +1172,25 @@ tick(); setInterval(tick, 5000);
     final hash = _hashPassword(password);
     try {
       db.execute(
-        'INSERT INTO users(username, password_hash, created_at) VALUES (?,?,?)',
-        [username, hash, DateTime.now().toIso8601String()],
+        'INSERT INTO users(username, password_hash, created_at, level, xp) VALUES (?,?,?,?,?)',
+        [username, hash, DateTime.now().toIso8601String(), 0, 0],
       );
     } catch (_) {
       throw 'Username already taken.';
     }
-    final row = db.select('SELECT id FROM users WHERE username = ?', [username]).first;
+    final row =
+        db.select('SELECT id FROM users WHERE username = ?', [username]).first;
     final userId = row['id'] as int;
     db.execute('INSERT OR IGNORE INTO stats(user_id) VALUES (?)', [userId]);
     db.execute('INSERT OR IGNORE INTO wallet(user_id) VALUES (?)', [userId]);
     db.execute('INSERT OR IGNORE INTO settings(user_id) VALUES (?)', [userId]);
     _ensureMissionRows(userId);
     client.userId = userId;
+    client.level = 0;
+    client.xp = 0;
     client.name = username;
     client.token = _generateToken();
+    _saveSession(client.token!, userId);
     onlineUsers[userId] = client;
     client.send({
       'type': 'auth',
@@ -1093,6 +1199,8 @@ tick(); setInterval(tick, 5000);
       'username': username,
       'token': client.token,
       'userId': userId,
+      'level': 0,
+      'xp': 0,
     });
   }
 
@@ -1100,7 +1208,7 @@ tick(); setInterval(tick, 5000);
     final username = (message['username'] as String?)?.trim() ?? '';
     final password = (message['password'] as String?) ?? '';
     final rows = db.select(
-      'SELECT id, password_hash FROM users WHERE username = ?',
+      'SELECT id, password_hash, level, xp FROM users WHERE username = ?',
       [username],
     );
     if (rows.isEmpty) throw 'Invalid credentials.';
@@ -1110,8 +1218,11 @@ tick(); setInterval(tick, 5000);
     }
     final userId = row['id'] as int;
     client.userId = userId;
+    client.level = (row['level'] as num?)?.toInt() ?? 0;
+    client.xp = (row['xp'] as num?)?.toInt() ?? 0;
     client.name = username;
     client.token = _generateToken();
+    _saveSession(client.token!, userId);
     onlineUsers[userId] = client;
     client.send({
       'type': 'auth',
@@ -1120,6 +1231,56 @@ tick(); setInterval(tick, 5000);
       'username': username,
       'token': client.token,
       'userId': userId,
+      'level': client.level,
+      'xp': client.xp,
+    });
+  }
+
+  void _saveSession(String token, int userId) {
+    db.execute(
+      'INSERT OR REPLACE INTO sessions(token, user_id, created_at) VALUES (?,?,?)',
+      [token, userId, DateTime.now().toIso8601String()],
+    );
+  }
+
+  /// Attaches a socket to an account using a persisted session token.
+  bool _attachSession(Client client, String token) {
+    final rows = db.select(
+      'SELECT u.id, u.username, u.level, u.xp '
+      'FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?',
+      [token],
+    );
+    if (rows.isEmpty) return false;
+    final r = rows.first;
+    client.userId = r['id'] as int;
+    client.name = r['username'] as String;
+    client.level = (r['level'] as num?)?.toInt() ?? 0;
+    client.xp = (r['xp'] as num?)?.toInt() ?? 0;
+    client.token = token;
+    onlineUsers[client.userId!] = client;
+    return true;
+  }
+
+  void _loginToken(Client client, Map<String, dynamic> message) {
+    final token = (message['token'] as String?)?.trim() ?? '';
+    if (!_attachSession(client, token)) {
+      client.send({
+        'type': 'auth',
+        'ok': false,
+        'mode': 'token',
+        'message': 'Session expired.',
+      });
+      return;
+    }
+    client.send({
+      'type': 'auth',
+      'ok': true,
+      'mode': 'token',
+      'username': client.name,
+      'token': token,
+      'userId': client.userId,
+      'level': client.level,
+      'xp': client.xp,
     });
   }
 
@@ -1132,13 +1293,15 @@ tick(); setInterval(tick, 5000);
     ''');
     client.send({
       'type': 'leaderboard',
-      'entries': rows.map((r) => {
-            'username': r['username'],
-            'wins': r['wins'],
-            'losses': r['losses'],
-            'totalScore': r['total_score'],
-            'gamesPlayed': r['games_played'],
-          }).toList(),
+      'entries': rows
+          .map((r) => {
+                'username': r['username'],
+                'wins': r['wins'],
+                'losses': r['losses'],
+                'totalScore': r['total_score'],
+                'gamesPlayed': r['games_played'],
+              })
+          .toList(),
     });
   }
 
@@ -1150,7 +1313,12 @@ tick(); setInterval(tick, 5000);
     if (winner == null) return;
     db.execute(
       'INSERT INTO matches(room_id, winner_team, scores, played_at) VALUES (?,?,?,?)',
-      [room.id, winner, jsonEncode(room.scores), DateTime.now().toIso8601String()],
+      [
+        room.id,
+        winner,
+        jsonEncode(room.scores),
+        DateTime.now().toIso8601String()
+      ],
     );
     for (var seat = 0; seat < 4; seat++) {
       final client = room.seats[seat];
@@ -1186,19 +1354,57 @@ tick(); setInterval(tick, 5000);
         [client.userId, 'play3'],
       );
       // score100: cumulative total score
-      final tsRows = db.select('SELECT total_score FROM stats WHERE user_id=?', [client.userId]);
-      final totalScore = tsRows.isEmpty ? 0 : (tsRows.first['total_score'] as int);
+      final tsRows = db.select(
+          'SELECT total_score FROM stats WHERE user_id=?', [client.userId]);
+      final totalScore =
+          tsRows.isEmpty ? 0 : (tsRows.first['total_score'] as int);
       db.execute(
         'UPDATE missions SET progress = ? WHERE user_id=? AND mission_key=?',
         [totalScore, client.userId, 'score100'],
       );
       // win2: streak
-      final streakRows = db.select('SELECT win_streak FROM stats WHERE user_id=?', [client.userId]);
-      final streak = streakRows.isEmpty ? 0 : (streakRows.first['win_streak'] as int);
+      final streakRows = db.select(
+          'SELECT win_streak FROM stats WHERE user_id=?', [client.userId]);
+      final streak =
+          streakRows.isEmpty ? 0 : (streakRows.first['win_streak'] as int);
       db.execute(
         'UPDATE missions SET progress = ? WHERE user_id=? AND mission_key=?',
         [streak, client.userId, 'win2'],
       );
+
+      // Level / XP: every finished match gives XP (win more than loss), plus
+      // a small bonus for match points and win streaks.
+      final gained = Progression.matchXp(
+        win: won,
+        matchPoints: points,
+        winStreak: won ? streak : 0,
+      );
+      final levelRows = db.select(
+        'SELECT level, xp FROM users WHERE id = ?',
+        [client.userId],
+      );
+      if (levelRows.isNotEmpty) {
+        final next = Progression.apply(
+          (levelRows.first['level'] as num?)?.toInt() ?? 0,
+          (levelRows.first['xp'] as num?)?.toInt() ?? 0,
+          gained,
+        );
+        db.execute(
+          'UPDATE users SET level = ?, xp = ? WHERE id = ?',
+          [next.level, next.xp, client.userId],
+        );
+        client.level = next.level;
+        client.xp = next.xp;
+      }
+
+      // Match coins: also awarded online so the wallet matches local play.
+      final coinReward = won ? 60 : 20;
+      db.execute(
+        'INSERT INTO wallet(user_id, coins) VALUES (?, ?) '
+        'ON CONFLICT(user_id) DO UPDATE SET coins = coins + ?',
+        [client.userId, coinReward, coinReward],
+      );
+
       // noPass: complete if no passes this hand
       if (room.passes == 0) {
         db.execute(
@@ -1207,6 +1413,71 @@ tick(); setInterval(tick, 5000);
         );
       }
     }
+  }
+
+  /// Practice is local by default, but a logged-in player wants that progress
+  /// to persist. It counts for level/XP and coins, but not for the competitive
+  /// `total_score` used by the leaderboard.
+  void _practiceResult(Client client, Map<String, dynamic> message) {
+    if (client.userId == null) throw 'Login required.';
+    final win = message['win'] == true;
+    final points = ((message['points'] as num?)?.toInt() ?? 0).clamp(0, 1000);
+    final rows = db.select(
+      'SELECT level, xp FROM users WHERE id = ?',
+      [client.userId],
+    );
+    if (rows.isEmpty) return;
+
+    db.execute('''
+      INSERT INTO stats(user_id, games_played, wins, losses, win_streak)
+      VALUES (?,?,?,?,?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        games_played = games_played + 1,
+        wins = wins + ?,
+        losses = losses + ?,
+        win_streak = CASE WHEN ? THEN win_streak + 1 ELSE 0 END
+    ''', [
+      client.userId,
+      1,
+      win ? 1 : 0,
+      win ? 0 : 1,
+      win ? 1 : 0,
+      win ? 1 : 0,
+      win ? 0 : 1,
+      win ? 1 : 0,
+    ]);
+
+    final streakRows = db.select(
+      'SELECT win_streak FROM stats WHERE user_id = ?',
+      [client.userId],
+    );
+    final streak =
+        streakRows.isEmpty ? 0 : (streakRows.first['win_streak'] as int);
+    final gained = Progression.matchXp(
+      win: win,
+      matchPoints: points,
+      winStreak: win ? streak : 0,
+    );
+    final next = Progression.apply(
+      (rows.first['level'] as num?)?.toInt() ?? 0,
+      (rows.first['xp'] as num?)?.toInt() ?? 0,
+      gained,
+    );
+    db.execute(
+      'UPDATE users SET level = ?, xp = ? WHERE id = ?',
+      [next.level, next.xp, client.userId],
+    );
+    client.level = next.level;
+    client.xp = next.xp;
+
+    final coinReward = win ? 60 : 20;
+    db.execute(
+      'INSERT INTO wallet(user_id, coins) VALUES (?, ?) '
+      'ON CONFLICT(user_id) DO UPDATE SET coins = coins + ?',
+      [client.userId, coinReward, coinReward],
+    );
+
+    _profileGet(client);
   }
 
   void _wallet(Client client) {
@@ -1221,7 +1492,8 @@ tick(); setInterval(tick, 5000);
       coins = rows.first['coins'] as int;
       gems = rows.first['gems'] as int;
     } else {
-      db.execute('INSERT OR IGNORE INTO wallet(user_id) VALUES (?)', [client.userId]);
+      db.execute(
+          'INSERT OR IGNORE INTO wallet(user_id) VALUES (?)', [client.userId]);
     }
     client.send({'type': 'wallet', 'coins': coins, 'gems': gems});
   }
@@ -1233,20 +1505,25 @@ tick(); setInterval(tick, 5000);
       'INSERT INTO ad_rewards(user_id, reward_type, created_at) VALUES (?,?,?)',
       [client.userId, type, DateTime.now().toIso8601String()],
     );
-    db.execute('INSERT OR IGNORE INTO wallet(user_id) VALUES (?)', [client.userId]);
+    db.execute(
+        'INSERT OR IGNORE INTO wallet(user_id) VALUES (?)', [client.userId]);
     if (type == 'coins') {
-      db.execute('UPDATE wallet SET coins = coins + 50 WHERE user_id = ?', [client.userId]);
+      db.execute('UPDATE wallet SET coins = coins + 50 WHERE user_id = ?',
+          [client.userId]);
     } else if (type == 'gems') {
-      db.execute('UPDATE wallet SET gems = gems + 5 WHERE user_id = ?', [client.userId]);
+      db.execute('UPDATE wallet SET gems = gems + 5 WHERE user_id = ?',
+          [client.userId]);
     } else if (type == 'continue') {
-      db.execute('UPDATE wallet SET coins = coins + 10 WHERE user_id = ?', [client.userId]);
+      db.execute('UPDATE wallet SET coins = coins + 10 WHERE user_id = ?',
+          [client.userId]);
     }
     _wallet(client);
   }
 
   void _settingsGet(Client client) {
     if (client.userId == null) throw 'Login required.';
-    db.execute('INSERT OR IGNORE INTO settings(user_id) VALUES (?)', [client.userId]);
+    db.execute(
+        'INSERT OR IGNORE INTO settings(user_id) VALUES (?)', [client.userId]);
     final rows = db.select(
       'SELECT sound, music, vibration, hints FROM settings WHERE user_id = ?',
       [client.userId],
@@ -1263,7 +1540,8 @@ tick(); setInterval(tick, 5000);
 
   void _settingsSet(Client client, Map<String, dynamic> message) {
     if (client.userId == null) throw 'Login required.';
-    db.execute('INSERT OR IGNORE INTO settings(user_id) VALUES (?)', [client.userId]);
+    db.execute(
+        'INSERT OR IGNORE INTO settings(user_id) VALUES (?)', [client.userId]);
     db.execute(
       'UPDATE settings SET sound=?, music=?, vibration=?, hints=? WHERE user_id=?',
       [
@@ -1337,7 +1615,8 @@ tick(); setInterval(tick, 5000);
     final r = rows.first;
     final progress = r['progress'] as int;
     final claimed = (r['claimed'] as int) == 1;
-    final mission = kMissions.firstWhere((m) => m['key'] == key, orElse: () => {});
+    final mission =
+        kMissions.firstWhere((m) => m['key'] == key, orElse: () => {});
     if (mission.isEmpty) throw 'Unknown mission.';
     final target = mission['target'] as int;
     final reward = mission['reward'] as int;
@@ -1347,8 +1626,10 @@ tick(); setInterval(tick, 5000);
       'UPDATE missions SET claimed=1 WHERE user_id=? AND mission_key=?',
       [client.userId, key],
     );
-    db.execute('INSERT OR IGNORE INTO wallet(user_id) VALUES (?)', [client.userId]);
-    db.execute('UPDATE wallet SET coins = coins + ? WHERE user_id = ?', [reward, client.userId]);
+    db.execute(
+        'INSERT OR IGNORE INTO wallet(user_id) VALUES (?)', [client.userId]);
+    db.execute('UPDATE wallet SET coins = coins + ? WHERE user_id = ?',
+        [reward, client.userId]);
     _wallet(client);
     _missionsGet(client);
   }
@@ -1362,11 +1643,13 @@ tick(); setInterval(tick, 5000);
     ''', [client.userId]);
     client.send({
       'type': 'friends',
-      'friends': rows.map((r) => {
-            'id': r['id'],
-            'username': r['username'],
-            'status': r['status'],
-          }).toList(),
+      'friends': rows
+          .map((r) => {
+                'id': r['id'],
+                'username': r['username'],
+                'status': r['status'],
+              })
+          .toList(),
     });
   }
 
@@ -1409,17 +1692,161 @@ tick(); setInterval(tick, 5000);
     if (client.userId == null) throw 'Login required.';
     final friendId = (message['friendId'] as num?)?.toInt();
     if (friendId == null) throw 'Bad request.';
-    db.execute('DELETE FROM friends WHERE user_id=? AND friend_id=?', [client.userId, friendId]);
-    db.execute('DELETE FROM friends WHERE user_id=? AND friend_id=?', [friendId, client.userId]);
+    db.execute('DELETE FROM friends WHERE user_id=? AND friend_id=?',
+        [client.userId, friendId]);
+    db.execute('DELETE FROM friends WHERE user_id=? AND friend_id=?',
+        [friendId, client.userId]);
     _friendsList(client);
+  }
+
+  /// Merges guest-only progress (earned while not logged in) into an account.
+  void _mergeProgress(Client client, Map<String, dynamic> message) {
+    final uid = client.userId;
+    if (uid == null) {
+      client.send({'type': 'progress_merged', 'ok': false});
+      return;
+    }
+    final games = ((message['games'] as num?)?.toInt() ?? 0)
+        .clamp(0, 100000)
+        .toInt();
+    final wins = ((message['wins'] as num?)?.toInt() ?? 0)
+        .clamp(0, games)
+        .toInt();
+    final losses = ((message['losses'] as num?)?.toInt() ?? 0)
+        .clamp(0, games - wins)
+        .toInt();
+    final xpGain = ((message['xp'] as num?)?.toInt() ?? 0)
+        .clamp(0, 500000)
+        .toInt();
+    final coinGain = ((message['coins'] as num?)?.toInt() ?? 0)
+        .clamp(0, 500000)
+        .toInt();
+
+    if (games > 0) {
+      db.execute('''
+        INSERT INTO stats(user_id, games_played, wins, losses, win_streak)
+        VALUES (?,?,?,?,0)
+        ON CONFLICT(user_id) DO UPDATE SET
+          games_played = games_played + excluded.games_played,
+          wins = wins + excluded.wins,
+          losses = losses + excluded.losses
+      ''', [uid, games, wins, losses]);
+    }
+    if (xpGain > 0) {
+      final rows = db.select('SELECT level, xp FROM users WHERE id = ?', [uid]);
+      if (rows.isNotEmpty) {
+        final next = Progression.apply(
+          (rows.first['level'] as num?)?.toInt() ?? 0,
+          (rows.first['xp'] as num?)?.toInt() ?? 0,
+          xpGain,
+        );
+        db.execute(
+          'UPDATE users SET level = ?, xp = ? WHERE id = ?',
+          [next.level, next.xp, uid],
+        );
+        client.level = next.level;
+        client.xp = next.xp;
+      }
+    }
+    if (coinGain > 0) {
+      db.execute(
+        'INSERT INTO wallet(user_id, coins) VALUES (?, ?) '
+        'ON CONFLICT(user_id) DO UPDATE SET coins = coins + ?',
+        [uid, coinGain, coinGain],
+      );
+    }
+    if (games > 0) {
+      _ensureMissionRows(uid);
+      db.execute(
+        'UPDATE missions SET progress = progress + ? WHERE user_id = ? AND mission_key = ?',
+        [games, uid, 'play3'],
+      );
+    }
+    client.send({
+      'type': 'progress_merged',
+      'ok': true,
+      'games': games,
+      'wins': wins,
+      'losses': losses,
+    });
+  }
+
+  void _playerStats(Client client, Map<String, dynamic> message) {
+    final room = client.room;
+    if (room == null) return;
+    final seat = (message['seat'] as num?)?.toInt();
+    if (seat == null || seat < 0 || seat >= room.seats.length) return;
+    final target = room.seats[seat];
+    if (target == null) {
+      client.send({
+        'type': 'player_stats',
+        'seat': seat,
+        'name': 'Bot ${seat + 1}',
+        'bot': true,
+        'guest': false,
+        'level': -1,
+        'gamesPlayed': 0,
+        'wins': 0,
+        'losses': 0,
+        'totalScore': 0,
+        'winStreak': 0,
+      });
+      return;
+    }
+    var name = target.name;
+    var level = target.level;
+    var games = 0;
+    var wins = 0;
+    var losses = 0;
+    var total = 0;
+    var streak = 0;
+    final uid = target.userId;
+    if (uid != null) {
+      final u =
+          db.select('SELECT username, level FROM users WHERE id = ?', [uid]);
+      if (u.isNotEmpty) {
+        name = (u.first['username'] ?? name).toString();
+        level = (u.first['level'] as num?)?.toInt() ?? level;
+      }
+      final st = db.select(
+        'SELECT games_played, wins, losses, total_score, win_streak FROM stats WHERE user_id = ?',
+        [uid],
+      );
+      if (st.isNotEmpty) {
+        games = (st.first['games_played'] as num?)?.toInt() ?? 0;
+        wins = (st.first['wins'] as num?)?.toInt() ?? 0;
+        losses = (st.first['losses'] as num?)?.toInt() ?? 0;
+        total = (st.first['total_score'] as num?)?.toInt() ?? 0;
+        streak = (st.first['win_streak'] as num?)?.toInt() ?? 0;
+      }
+    }
+    client.send({
+      'type': 'player_stats',
+      'seat': seat,
+      'name': name,
+      'bot': false,
+      'guest': uid == null,
+      'level': level,
+      'gamesPlayed': games,
+      'wins': wins,
+      'losses': losses,
+      'totalScore': total,
+      'winStreak': streak,
+    });
   }
 
   void _profileGet(Client client) {
     if (client.userId == null) throw 'Login required.';
-    final rows = db.select('SELECT username, created_at FROM users WHERE id = ?', [client.userId]);
+    final rows = db.select(
+        'SELECT username, created_at, level, xp FROM users WHERE id = ?',
+        [client.userId]);
     if (rows.isEmpty) throw 'User not found.';
     final u = rows.first;
-    final stats = db.select('SELECT games_played, wins, losses, total_score FROM stats WHERE user_id = ?', [client.userId]);
+    client.level = (u['level'] as num?)?.toInt() ?? 0;
+    client.xp = (u['xp'] as num?)?.toInt() ?? 0;
+    final stats = db.select(
+        'SELECT games_played, wins, losses, total_score FROM stats WHERE user_id = ?',
+        [client.userId]);
     final s = stats.isEmpty ? null : stats.first;
     _wallet(client);
     _settingsGet(client);
@@ -1428,6 +1855,8 @@ tick(); setInterval(tick, 5000);
       'type': 'profile',
       'username': u['username'],
       'createdAt': u['created_at'],
+      'level': u['level'] ?? 1,
+      'xp': u['xp'] ?? 0,
       'gamesPlayed': s == null ? 0 : s['games_played'],
       'wins': s == null ? 0 : s['wins'],
       'losses': s == null ? 0 : s['losses'],
@@ -1460,6 +1889,7 @@ tick(); setInterval(tick, 5000);
               'seat': i,
               'team': i % 2,
               'bot': room.seats[i] == null,
+              'level': room.seats[i]?.level ?? -1,
             },
         ],
       });
@@ -1474,7 +1904,15 @@ tick(); setInterval(tick, 5000);
     if (rawTile is! List || rawTile.length != 2) throw 'Bad tile.';
     final tile = Tile(rawTile[0] as int, rawTile[1] as int);
     room.play(client.seat!, tile, (message['side'] as String?) ?? 'right');
+    room.setStaged(client.seat!, false);
     _publishRoom(room);
+  }
+
+  void _stage(Client client, Map<String, dynamic> message) {
+    final room = client.room;
+    final seat = client.seat;
+    if (room == null || seat == null || room.status != 'playing') return;
+    room.setStaged(seat, message['ready'] == true);
   }
 
   void _emote(Client client, Map<String, dynamic> message) {
@@ -1490,10 +1928,12 @@ tick(); setInterval(tick, 5000);
     final room = client.room;
     if (room == null) throw 'You are not in a game.';
     room.pass(client.seat!);
+    room.setStaged(client.seat!, false);
     _publishRoom(room);
   }
 
   void _publishRoom(Room room) {
+    if (room.status != 'playing') room.clearStaged();
     if (room.status == 'gameover') _recordMatch(room);
     final type = room.status == 'gameover' ? 'gameover' : 'state';
     room.broadcast(type);
@@ -1553,6 +1993,7 @@ tick(); setInterval(tick, 5000);
       _savedSeats.remove(cid);
     }
 
+    room.setStaged(seat, false);
     room.seats[seat] = null; // the bot plays the remaining hand
     if (room.status == 'gameover') {
       _maybeRemoveRoom(room);

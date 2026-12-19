@@ -21,6 +21,10 @@ class PracticeSession {
   int current = 0;
   int consecutivePasses = 0;
   bool handOver = false;
+  /// Result of the hand that just finished, so the next hand can start with
+  /// the winner (free opening) or with the 6-6 owner after a draw.
+  bool lastHandBlocked = false;
+  int lastWinnerSeat = 0;
   double topRun = 3;
   double bottomRun = 3;
 

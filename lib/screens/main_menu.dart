@@ -2,13 +2,20 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+
+import '../l10n/translations.dart';
+import '../services/apk_download.dart';
+import '../services/language_service.dart';
 
 import '../models/domino_tile.dart';
 import '../services/ad_service.dart';
 import '../services/account_service.dart';
 import '../services/ad_service.dart';
 import '../services/player_profile.dart';
+import '../widgets/auth_dialog.dart';
+import '../widgets/level_avatar.dart';
 import '../widgets/sprite_domino_tile.dart';
 import 'game_screen.dart';
 import 'matchmaking_screen.dart';
@@ -53,6 +60,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     AccountService.instance.addListener(_onAccountChanged);
+    LanguageService.instance.addListener(_onLanguageChanged);
     unawaited(AccountService.instance.connect());
     _entrance = AnimationController(
       vsync: this,
@@ -78,9 +86,14 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
     }
   }
 
+  void _onLanguageChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
     AccountService.instance.removeListener(_onAccountChanged);
+    LanguageService.instance.removeListener(_onLanguageChanged);
     _entrance.dispose();
     _float.dispose();
     _shine.dispose();
@@ -88,83 +101,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
   }
 
   Future<void> _showAccountDialog() async {
-    final userCtrl = TextEditingController(text: AccountService.instance.username ?? '');
-    final passCtrl = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Account'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListenableBuilder(
-              listenable: AccountService.instance,
-              builder: (_, __) {
-                final a = AccountService.instance;
-                return Text(a.username == null
-                    ? 'Not logged in'
-                    : 'Logged in as ${a.username}  •  ${a.coins} coins  ${a.gems} gems');
-              },
-            ),
-            const SizedBox(height: 8),
-            TextField(controller: userCtrl, decoration: const InputDecoration(labelText: 'Username')),
-            TextField(controller: passCtrl, decoration: const InputDecoration(labelText: 'Password'), obscureText: true),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () {
-                      AccountService.instance.login(userCtrl.text.trim(), passCtrl.text);
-                    },
-                    child: const Text('Login'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () {
-                      AccountService.instance.register(userCtrl.text.trim(), passCtrl.text);
-                    },
-                    child: const Text('Register'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => AccountService.instance.claimAdReward('coins'),
-                    child: const Text('Ad +50 coins'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => AccountService.instance.claimAdReward('gems'),
-                    child: const Text('Ad +5 gems'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              AccountService.instance.logout();
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('Logout'),
-          ),
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
-        ],
-      ),
-    );
-    userCtrl.dispose();
-    passCtrl.dispose();
+    await showAuthDialog(context);
   }
 
   void _openPage(Widget page) {
@@ -177,9 +114,9 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
         MaterialPageRoute(builder: (_) => const GameScreen(autoPlay: false)),
       );
     } else {
-      Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const MatchmakingScreen()),
-      );
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const MatchmakingScreen()));
     }
   }
 
@@ -209,8 +146,8 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
               children: [
                 Row(
                   children: [
-                    const Text(
-                      'STORE',
+                    Text(
+                      tr('STORE'),
                       style: TextStyle(
                         color: _C.navy,
                         fontSize: 18,
@@ -230,7 +167,12 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
                   ],
                 ),
                 const SizedBox(height: 10),
-                _storeRow('COINS', 'assets/ui/icon_ico_coin.png', '1,250', 3.99),
+                _storeRow(
+                  'COINS',
+                  'assets/ui/icon_ico_coin.png',
+                  '1,250',
+                  3.99,
+                ),
                 const SizedBox(height: 8),
                 _storeRow('GEMS', 'assets/ui/icon_ico_gem.png', '112', 2.99),
               ],
@@ -260,7 +202,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  label,
+                  tr(label),
                   style: const TextStyle(
                     color: _C.navy,
                     fontSize: 12,
@@ -290,15 +232,15 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
                 if (!ok) return;
                 PlayerProfile.instance.addCoins(coins);
                 PlayerProfile.instance.addGems(gems);
-                _showMessage('$label reward earned');
+                _showMessage('${tr(label)}: ${tr('reward earned')}');
               },
               height: 38,
               depth: 5,
               radius: 12,
               faceColors: const [_C.green, _C.greenDeep],
               edgeColor: _C.greenEdge,
-              child: const Text(
-                'WATCH AD',
+              child: Text(
+                tr('WATCH AD'),
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 11,
@@ -435,76 +377,12 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
       padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
       child: Row(
         children: [
-          SizedBox(
-            width: 50,
-            height: 50,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [_C.gold, _C.goldDeep],
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.25),
-                        blurRadius: 6,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                ),
-                Positioned.fill(
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Container(
-                      decoration: const BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [_C.skyTop, _C.skyDeep],
-                        ),
-                      ),
-                      child: const Center(
-                        child: CustomPaint(
-                          size: Size(22, 22),
-                          painter: _PersonPainter(),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  right: -2,
-                  bottom: -2,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _C.navy,
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: _C.gold, width: 1.5),
-                    ),
-                    child: Text(
-                      '${profile.level}',
-                      style: const TextStyle(
-                        color: _C.gold,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w900,
-                        height: 1.25,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          LevelAvatar(
+            name: profile.name,
+            team: 0,
+            level: profile.level,
+            size: 50,
+            frameAsset: profile.frameAsset,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -633,8 +511,8 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
               ),
             ],
           ),
-          child: const Text(
-            'DZ · BATTLE ARENA',
+          child: Text(
+            tr('DZ · BATTLE ARENA'),
             style: TextStyle(
               color: Colors.white,
               fontSize: 11,
@@ -696,10 +574,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
             ],
             stops: [0.0, 0.42, 0.5, 0.56, 1.0],
           ).createShader(bounds),
-          child: Text(
-            text,
-            style: style.copyWith(color: Colors.white),
-          ),
+          child: Text(text, style: style.copyWith(color: Colors.white)),
         ),
       ],
     );
@@ -719,7 +594,11 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
           Row(
             children: [
               Expanded(
-                child: _ruleChip(0, 'assets/ui/icon_ico_mode_block.png', 'BLOCK'),
+                child: _ruleChip(
+                  0,
+                  'assets/ui/icon_ico_mode_block.png',
+                  'BLOCK',
+                ),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -765,11 +644,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
           Expanded(
             child: _modeTab(
               1,
-              const Icon(
-                Icons.smart_toy_rounded,
-                color: _C.navy,
-                size: 20,
-              ),
+              const Icon(Icons.smart_toy_rounded, color: _C.navy, size: 20),
               'PRACTICE VS BOTS',
             ),
           ),
@@ -813,7 +688,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
             const SizedBox(width: 6),
             Flexible(
               child: Text(
-                label,
+                tr(label),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -835,7 +710,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
     return _PressButton(
       onTap: () {
         if (index != 0) {
-          _showMessage('$label mode is coming soon');
+          _showMessage('${tr(label)} ${tr('mode is coming soon')}');
           return;
         }
         setState(() => _rule = index);
@@ -908,7 +783,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
               ),
               const SizedBox(width: 5),
               Text(
-                label,
+                tr(label),
                 style: TextStyle(
                   color: _C.skyDeep,
                   fontSize: 10.5,
@@ -985,18 +860,15 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
                   ),
                 ),
                 const SizedBox(width: 12),
-                const Text(
-                  'PLAY',
+                Text(
+                  tr('PLAY'),
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 28,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 5,
                     shadows: [
-                      Shadow(
-                        color: _C.greenEdge,
-                        offset: Offset(0, 2.5),
-                      ),
+                      Shadow(color: _C.greenEdge, offset: Offset(0, 2.5)),
                     ],
                   ),
                 ),
@@ -1009,7 +881,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
   }
 
   Widget _buildNavRow() {
-    final modeLabel = _vsBots ? 'BOTS' : '2V2';
+    final modeLabel = _vsBots ? tr('BOTS') : '2V2';
     const ruleLabels = ['BLOCK', 'DRAW', 'FIVES'];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1052,7 +924,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
           ),
           const SizedBox(height: 12),
           Text(
-            'v1.0  ·  $modeLabel ${ruleLabels[_rule]} MODE',
+            'v1.0  ·  $modeLabel ${tr(ruleLabels[_rule])} ${tr('MODE')}',
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.85),
               fontSize: 10,
@@ -1066,6 +938,47 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
               ],
             ),
           ),
+          // Web only: the APK download belongs on the menu, never over the
+          // game table.
+          if (kIsWeb) ...[
+            const SizedBox(height: 8),
+            GestureDetector(
+              onTap: openApkDownload,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.38),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.android_rounded,
+                      color: Colors.white,
+                      size: 14,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      tr('Download Android app'),
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1085,7 +998,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
           Image.asset(icon, width: 28, height: 28),
           const SizedBox(height: 4),
           Text(
-            label,
+            tr(label),
             style: const TextStyle(
               color: _C.navy,
               fontSize: 10.5,
@@ -1407,10 +1320,34 @@ class _Backdrop extends StatelessWidget {
           ),
         ),
         CustomPaint(painter: _BubblePainter(t: t)),
-        _drift(const DominoTile(6, 6), const Alignment(-0.95, -0.55), 0.6, -0.4, 0.0),
-        _drift(const DominoTile(5, 2), const Alignment(0.95, -0.25), 0.55, 0.35, 0.4),
-        _drift(const DominoTile(3, 1), const Alignment(-0.9, 0.7), 0.5, 0.3, 0.7),
-        _drift(const DominoTile(4, 4), const Alignment(0.92, 0.75), 0.55, -0.3, 0.2),
+        _drift(
+          const DominoTile(6, 6),
+          const Alignment(-0.95, -0.55),
+          0.6,
+          -0.4,
+          0.0,
+        ),
+        _drift(
+          const DominoTile(5, 2),
+          const Alignment(0.95, -0.25),
+          0.55,
+          0.35,
+          0.4,
+        ),
+        _drift(
+          const DominoTile(3, 1),
+          const Alignment(-0.9, 0.7),
+          0.5,
+          0.3,
+          0.7,
+        ),
+        _drift(
+          const DominoTile(4, 4),
+          const Alignment(0.92, 0.75),
+          0.55,
+          -0.3,
+          0.2,
+        ),
       ],
     );
   }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/translations.dart';
 import '../theme/arcade_ui.dart';
 
 /// Result card shown after a hand or match ends, in the menu's arcade style.
@@ -30,13 +31,13 @@ class HandOverDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = isGameOver
-        ? (isWin ? 'VICTORY' : 'DEFEAT')
-        : (isWin ? 'HAND WON' : 'HAND LOST');
+        ? (isWin ? tr('VICTORY') : tr('DEFEAT'))
+        : (isWin ? tr('HAND WON') : tr('HAND LOST'));
     final subtitle = isGameOver
-        ? 'First to $targetScore — match complete'
+        ? '${tr('First to')} $targetScore — ${tr('match complete')}'
         : isWin
-            ? 'Your team won the hand'
-            : 'Team ${winningTeam + 1} won the hand';
+            ? tr('Your team won the hand')
+            : '${tr('Team')} ${winningTeam + 1} ${tr('won the hand')}';
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -78,7 +79,7 @@ class HandOverDialog extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'POINTS',
+                        tr('POINTS'),
                         style: TextStyle(
                           color: ArcadeColors.navy.withValues(alpha: 0.4),
                           fontSize: 9,
@@ -91,7 +92,7 @@ class HandOverDialog extends StatelessWidget {
                         children: [
                           Expanded(
                             child: _scoreTile(
-                              'TEAM 1',
+                              tr('TEAM 1'),
                               team1Score,
                               ArcadeColors.aquaDeep,
                             ),
@@ -99,7 +100,7 @@ class HandOverDialog extends StatelessWidget {
                           const SizedBox(width: 8),
                           Expanded(
                             child: _scoreTile(
-                              'TEAM 2',
+                              tr('TEAM 2'),
                               team2Score,
                               const Color(0xFFD6336C),
                             ),
@@ -118,7 +119,7 @@ class HandOverDialog extends StatelessWidget {
                         ],
                         edgeColor: ArcadeColors.greenEdge,
                         child: Text(
-                          isGameOver ? 'NEW GAME' : 'NEXT HAND',
+                          tr(isGameOver ? 'NEW GAME' : 'NEXT HAND'),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 16,
@@ -141,8 +142,8 @@ class HandOverDialog extends StatelessWidget {
                         radius: 16,
                         faceColors: const [Colors.white, ArcadeColors.frost],
                         edgeColor: ArcadeColors.frostEdge,
-                        child: const Text(
-                          'MENU',
+                        child: Text(
+                          tr('MENU'),
                           style: TextStyle(
                             color: ArcadeColors.navy,
                             fontSize: 14,

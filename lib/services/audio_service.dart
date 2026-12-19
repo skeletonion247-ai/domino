@@ -1,4 +1,5 @@
 import 'package:audioplayers/audioplayers.dart';
+import 'package:domino/services/player_profile.dart';
 
 class AudioService {
   AudioService._();

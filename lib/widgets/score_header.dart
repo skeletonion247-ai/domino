@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/translations.dart';
 import '../theme/arcade_ui.dart';
 
 /// Match header in the menu's arcade style: each team races from its own side
@@ -23,17 +24,17 @@ class ScoreHeader extends StatelessWidget {
     required this.team2Score,
     required this.targetScore,
     required this.turnFraction,
-    this.team1Name = 'TEAM 1',
-    this.team2Name = 'TEAM 2',
+    this.team1Name = 'GREEN',
+    this.team2Name = 'RED',
     this.onMenu,
     this.team1Key,
     this.team2Key,
   });
 
-  static const _team1 = ArcadeColors.aqua;
-  static const _team1Deep = ArcadeColors.aquaDeep;
-  static const _team2 = ArcadeColors.pink;
-  static const _team2Deep = Color(0xFFD6336C);
+  static const _team1 = Color(0xFF43A047);
+  static const _team1Deep = Color(0xFF2E7D32);
+  static const _team2 = Color(0xFFE53935);
+  static const _team2Deep = Color(0xFFB71C1C);
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +65,7 @@ class ScoreHeader extends StatelessWidget {
                     child: KeyedSubtree(
                       key: team1Key,
                       child: _teamBlock(
-                        team1Name,
+                        tr(team1Name),
                         team1Score,
                         _team1,
                         _team1Deep,
@@ -78,7 +79,7 @@ class ScoreHeader extends StatelessWidget {
                     child: KeyedSubtree(
                       key: team2Key,
                       child: _teamBlock(
-                        team2Name,
+                        tr(team2Name),
                         team2Score,
                         _team2,
                         _team2Deep,
@@ -316,7 +317,7 @@ class ScoreHeader extends StatelessWidget {
       children: [
         Expanded(child: _toGoLabel(toGo1, _team1Deep, alignRight: false)),
         Text(
-          'FIRST TO $target',
+          '${tr('FIRST TO')} $target',
           style: TextStyle(
             color: ArcadeColors.navy.withValues(alpha: 0.55),
             fontSize: 9,
@@ -331,7 +332,7 @@ class ScoreHeader extends StatelessWidget {
 
   Widget _toGoLabel(int toGo, Color color, {required bool alignRight}) {
     return Text(
-      toGo == 0 ? 'REACHED' : '$toGo TO GO',
+      toGo == 0 ? tr('REACHED') : '$toGo ${tr('TO GO')}',
       textAlign: alignRight ? TextAlign.right : TextAlign.left,
       style: TextStyle(
         color: color,

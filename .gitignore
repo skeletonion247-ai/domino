@@ -47,4 +47,9 @@ app.*.map.json
 # APK / XAPK files
 *.apk
 *.xapk
+
+# Android signing (never commit)
+android/key.properties
+*.jks
+*.keystore
 Dominoes+Battle_+Domino+Online_5.8.2_APKPure/
