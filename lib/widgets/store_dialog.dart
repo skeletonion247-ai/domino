@@ -57,8 +57,10 @@ class _StoreDialogState extends State<StoreDialog> {
     if (!mounted) return;
     if (!earned) {
       setState(() => _busy = null);
+      final detail = adService.lastRewardedError;
+      final base = tr('The ad could not be completed. Try again later.');
       _setNotice(
-        tr('The ad could not be completed. Try again later.'),
+        detail == null || detail.isEmpty ? base : '$base\n[$detail]',
         error: true,
       );
       return;
