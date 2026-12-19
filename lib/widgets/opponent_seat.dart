@@ -127,16 +127,16 @@ class OpponentSeat extends StatelessWidget {
 
   Widget _avatar() {
     return SizedBox(
-      width: 46,
-      height: 46,
+      width: 51,
+      height: 51,
       child: Stack(
         alignment: Alignment.center,
         clipBehavior: Clip.none,
         children: [
           if (isCurrentTurn)
             SizedBox(
-              width: 54,
-              height: 54,
+              width: 59,
+              height: 59,
               child: CircularProgressIndicator(
                 value: turnProgress.clamp(0.0, 1.0),
                 strokeWidth: 5,
@@ -165,7 +165,7 @@ class OpponentSeat extends StatelessWidget {
               name: tr(player.name),
               team: player.team,
               level: level,
-              size: 46,
+              size: 51,
             ),
           ),
         ],

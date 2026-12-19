@@ -131,16 +131,16 @@ class PlayerRack extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTap: onAvatarTap,
               child: SizedBox(
-                width: 44,
-                height: 44,
+                width: 48,
+                height: 48,
                 child: Stack(
                   alignment: Alignment.center,
                   clipBehavior: Clip.none,
                   children: [
                     if (isMyTurn)
                       SizedBox(
-                        width: 52,
-                        height: 52,
+                        width: 57,
+                        height: 57,
                         child: CircularProgressIndicator(
                           value: turnFraction.clamp(0.0, 1.0),
                           strokeWidth: 5,
@@ -155,7 +155,7 @@ class PlayerRack extends StatelessWidget {
                       name: tr(playerName),
                       team: team,
                       level: level,
-                      size: 44,
+                      size: 48,
                       frameAsset: frameAsset,
                     ),
                   ],
