@@ -981,6 +981,9 @@ tick(); setInterval(tick, 5000);
             client.clientId = cid;
           }
           break;
+        case 'ping':
+          client.send({'type': 'pong'});
+          break;
         case 'join':
           _join(client, message);
           break;
@@ -1047,15 +1050,74 @@ tick(); setInterval(tick, 5000);
     // Back into a game this player left running?
     if (_resumeRoom(client)) return;
 
+    // A dead socket can leave a ghost in the queue. Keep one entry per device.
+    final ghostQueue =
+        queue.where((c) => c != client && c.clientId == cid).toList();
+    for (final ghost in ghostQueue) {
+      ghost.inQueue = false;
+      try {
+        ghost.socket.close();
+      } catch (_) {
+        // Already gone.
+      }
+    }
+    queue.removeWhere((c) => c != client && c.clientId == cid);
+
     client.inQueue = true;
     queue.add(client);
     _startMatchmakingClock();
     _notifyQueue();
   }
 
+  void _sendStart(Client client, Room room, int seat) {
+    client.send({
+      'type': 'start',
+      'room': room.id,
+      'seat': seat,
+      'players': [
+        for (var i = 0; i < room.seats.length; i++)
+          {
+            'name': room.seats[i]?.name ?? 'Bot ${i + 1}',
+            'seat': i,
+            'team': i % 2,
+            'bot': room.seats[i] == null,
+            'level': room.seats[i]?.level ?? -1,
+            'avatar': room.seats[i]?.avatarIndex ?? -1,
+            'frame': room.seats[i]?.frameAsset ?? '',
+          },
+      ],
+    });
+  }
+
   bool _resumeRoom(Client client) {
     final cid = client.clientId;
     if (cid == null) return false;
+
+    // A network drop can leave the old socket looking alive. The same device
+    // reconnecting with its clientId takes its seat back from the ghost.
+    for (final room in rooms) {
+      if (room.status == 'gameover') continue;
+      for (var seat = 0; seat < room.seats.length; seat++) {
+        final old = room.seats[seat];
+        if (old == null || old == client || old.clientId != cid) continue;
+        room.seats[seat] = client;
+        client.room = room;
+        client.seat = seat;
+        client.inQueue = false;
+        old.room = null;
+        old.seat = null;
+        try {
+          old.socket.close();
+        } catch (_) {
+          // The ghost socket may already be gone.
+        }
+        _savedSeats.remove(cid);
+        _sendStart(client, room, seat);
+        _publishRoom(room);
+        return true;
+      }
+    }
+
     final saved = _savedSeats[cid];
     if (saved == null) return false;
 
@@ -1079,23 +1141,7 @@ tick(); setInterval(tick, 5000);
     client.seat = saved.seat;
     client.inQueue = false;
     client.name = saved.name;
-    client.send({
-      'type': 'start',
-      'room': room.id,
-      'seat': saved.seat,
-      'players': [
-        for (var i = 0; i < room.seats.length; i++)
-          {
-            'name': room.seats[i]?.name ?? 'Bot ${i + 1}',
-            'seat': i,
-            'team': i % 2,
-            'bot': room.seats[i] == null,
-            'level': room.seats[i]?.level ?? -1,
-            'avatar': room.seats[i]?.avatarIndex ?? -1,
-            'frame': room.seats[i]?.frameAsset ?? '',
-          },
-      ],
-    });
+    _sendStart(client, room, saved.seat);
     _publishRoom(room);
     return true;
   }

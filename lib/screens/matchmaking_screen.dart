@@ -71,6 +71,17 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   /// seat once the room starts). Sent by the server with 'queued'.
   List<Map<String, dynamic>> _queuePlayers = [];
   String? _error;
+
+  /// True while the socket is down and the screen keeps retrying. The board
+  /// or lobby stays visible underneath the banner.
+  bool _reconnecting = false;
+  int _reconnectAttempts = 0;
+  Timer? _reconnectTimer;
+  Timer? _heartbeatTimer;
+  bool _awaitingPong = false;
+  int _missedPongs = 0;
+
+  static const int _maxReconnectAttempts = 8;
   DominoTile? _selected;
   DominoTile? _dragTile;
   final GlobalKey _boardKey = GlobalKey();
@@ -125,6 +136,8 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
 
   @override
   void dispose() {
+    _heartbeatTimer?.cancel();
+    _reconnectTimer?.cancel();
     _turnTicker?.cancel();
     _passTimer?.cancel();
     _openingTimer?.cancel();
@@ -164,32 +177,9 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     if (_phase == 'connecting' || _phase == 'queue' || _phase == 'playing') {
       return;
     }
-    final rawHost = _serverController.text.trim().isEmpty
-        ? (Uri.base.host.isEmpty ? '127.0.0.1' : Uri.base.host)
-        : _serverController.text.trim();
-    final isLocal =
-        rawHost == '127.0.0.1' ||
-        rawHost == 'localhost' ||
-        rawHost == '0.0.0.0';
-    final base = Uri.base;
-    final lanHttp = base.scheme == 'http' && base.port != 443;
-    final scheme = base.scheme == 'https'
-        ? 'wss'
-        : (isLocal || lanHttp)
-        ? 'ws'
-        : 'wss';
-    final port = isLocal
-        ? 8080
-        : lanHttp
-        ? (base.port == 80 ? 8080 : base.port)
-        : null;
     // Reuse the authenticated connection when register/login already opened
     // one, otherwise the server sees a fresh anonymous socket.
-    final channel =
-        _channel ??
-        WebSocketChannel.connect(
-          Uri(scheme: scheme, host: rawHost, port: port),
-        );
+    final channel = _channel ?? WebSocketChannel.connect(_serverUri());
     final isNew = _channel == null;
     _channel = channel;
     setState(() {
@@ -198,17 +188,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
       _secondsRemaining = 20;
     });
 
-    if (isNew) {
-      _subscription = channel.stream.listen(
-        _onServerMessage,
-        onError: (Object error) => _connectionFailed(error),
-        onDone: () {
-          if (mounted && _phase != 'playing') {
-            _connectionFailed(tr('The game server disconnected.'));
-          }
-        },
-      );
-    }
+    if (isNew) _attach(channel);
 
     try {
       await channel.ready;
@@ -225,6 +205,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
             'token': _authToken ?? AccountService.instance.token,
         }),
       );
+      _startHeartbeat();
     } catch (error) {
       _connectionFailed(error);
     }
@@ -234,7 +215,23 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     if (!mounted) return;
     try {
       final message = jsonDecode(raw as String) as Map<String, dynamic>;
+      if (_reconnecting &&
+          const {
+            'start',
+            'state',
+            'gameover',
+            'queued',
+          }.contains(message['type'])) {
+        setState(() {
+          _reconnecting = false;
+          _reconnectAttempts = 0;
+        });
+      }
       switch (message['type']) {
+        case 'pong':
+          _awaitingPong = false;
+          _missedPongs = 0;
+          break;
         case 'queued':
           setState(() {
             _phase = 'queue';
@@ -793,8 +790,9 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     });
   }
 
-  Future<void> _ensureConnected() async {
-    if (_channel != null) return;
+  /// WebSocket address for the current server setting (localhost, LAN or
+  /// the public HTTPS host).
+  Uri _serverUri() {
     final rawHost = _serverController.text.trim().isEmpty
         ? (Uri.base.host.isEmpty ? '127.0.0.1' : Uri.base.host)
         : _serverController.text.trim();
@@ -814,20 +812,164 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
         : lanHttp
         ? (base.port == 80 ? 8080 : base.port)
         : null;
-    final channel = WebSocketChannel.connect(
-      Uri(scheme: scheme, host: rawHost, port: port),
-    );
+    return Uri(scheme: scheme, host: rawHost, port: port);
+  }
+
+  void _attach(WebSocketChannel channel) {
     _channel = channel;
     _subscription = channel.stream.listen(
       _onServerMessage,
-      onError: (Object error) => _connectionFailed(error),
-      onDone: () {
-        if (mounted && _phase != 'playing') {
-          _connectionFailed(tr('The game server disconnected.'));
-        }
-      },
+      onError: (Object error) => _handleDisconnect(channel, error),
+      onDone: () =>
+          _handleDisconnect(channel, tr('The game server disconnected.')),
     );
+  }
+
+  /// A 4s app-level ping detects a dead Wi-Fi/4G link even when the OS has
+  /// not closed the socket yet. Two missing replies (~10s) = disconnected.
+  void _startHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _awaitingPong = false;
+    _missedPongs = 0;
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      final channel = _channel;
+      if (channel == null) return;
+      if (_awaitingPong) {
+        _missedPongs++;
+        if (_missedPongs >= 2) {
+          _handleDisconnect(channel, tr('The connection timed out.'));
+          return;
+        }
+      }
+      _awaitingPong = true;
+      _send({'type': 'ping'});
+    });
+  }
+
+  void _handleDisconnect(WebSocketChannel source, Object error) {
+    if (!mounted || _channel != source) return;
+    final wasReconnecting = _reconnecting;
+    final keepGame = _phase == 'playing' || _phase == 'queue';
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+    _awaitingPong = false;
+    _missedPongs = 0;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    final sub = _subscription;
+    _subscription = null;
+    _channel = null;
+    unawaited(sub?.cancel());
+    try {
+      source.sink.close();
+    } catch (_) {
+      // The socket may already be closed.
+    }
+    if (!keepGame) {
+      _reconnecting = false;
+      _connectionFailed(error);
+      return;
+    }
+    setState(() {
+      _reconnecting = true;
+      if (!wasReconnecting) _reconnectAttempts = 0;
+    });
+    _scheduleReconnect();
+  }
+
+  void _scheduleReconnect() {
+    _reconnectTimer?.cancel();
+    if (!mounted || !_reconnecting) return;
+    if (_reconnectAttempts >= _maxReconnectAttempts) return;
+    const delays = [2, 3, 4, 5, 6, 8, 10, 12];
+    final delay = Duration(
+      seconds: delays[_reconnectAttempts.clamp(0, delays.length - 1)],
+    );
+    _reconnectTimer = Timer(delay, () {
+      if (!mounted || !_reconnecting) return;
+      _reconnectAttempts++;
+      setState(() {});
+      unawaited(_reconnectNow());
+    });
+  }
+
+  /// Rejoins with the same clientId, so the server resumes the same seat
+  /// (or puts the player back in the queue if the room is gone).
+  Future<void> _reconnectNow() async {
+    if (!mounted || !_reconnecting) return;
+    final channel = WebSocketChannel.connect(_serverUri());
+    _attach(channel);
+    try {
+      await channel.ready;
+    } catch (error) {
+      _handleDisconnect(channel, error);
+      return;
+    }
+    if (!mounted || _channel != channel) return;
+    _send({
+      'type': 'join',
+      'clientId': AccountService.clientId,
+      'name': _nameController.text.trim().isEmpty
+          ? PlayerProfile.instance.name
+          : _nameController.text.trim(),
+      'avatar': PlayerProfile.instance.avatarIndex,
+      'frame': PlayerProfile.instance.frameAsset,
+      if ((_authToken ?? AccountService.instance.token) != null)
+        'token': _authToken ?? AccountService.instance.token,
+    });
+    _startHeartbeat();
+  }
+
+  Widget _connectionBanner() {
+    final exhausted = _reconnectAttempts >= _maxReconnectAttempts;
+    return Container(
+      width: double.infinity,
+      color: exhausted ? const Color(0xFF7F1D1D) : const Color(0xFF8A5A00),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Row(
+        children: [
+          if (exhausted)
+            const Icon(Icons.wifi_off, size: 18, color: Colors.white)
+          else
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation(Colors.white),
+              ),
+            ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              exhausted ? tr('Connection lost.') : tr('Reconnecting...'),
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+                fontSize: 13,
+              ),
+            ),
+          ),
+          if (exhausted)
+            TextButton(
+              onPressed: () {
+                setState(() => _reconnectAttempts = 0);
+                _scheduleReconnect();
+              },
+              child: Text(tr('RETRY')),
+            ),
+          TextButton(onPressed: _leave, child: Text(tr('LEAVE'))),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _ensureConnected() async {
+    if (_channel != null) return;
+    final channel = WebSocketChannel.connect(_serverUri());
+    _attach(channel);
     await channel.ready;
+    _startHeartbeat();
   }
 
   void _sendAuth(String type) {
@@ -975,6 +1117,12 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   }
 
   void _leave() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _reconnecting = false;
+    _reconnectAttempts = 0;
     Navigator.of(context).pop();
   }
 
@@ -984,7 +1132,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     try {
       channel.sink.add(jsonEncode(message));
     } catch (error) {
-      _connectionFailed(error);
+      _handleDisconnect(channel, error);
     }
   }
 
@@ -1440,6 +1588,10 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const _LobbyHeader(),
+                      if (_reconnecting) ...[
+                        const SizedBox(height: 12),
+                        _connectionBanner(),
+                      ],
                       const SizedBox(height: 16),
                       MatchmakingTeamBoard(seats: _lobbySeats()),
                       const SizedBox(height: 12),
@@ -1648,6 +1800,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
       body: SafeArea(
         child: Column(
           children: [
+            if (_reconnecting) _connectionBanner(),
             ValueListenableBuilder<double>(
               valueListenable: _turnProgress,
               builder: (context, progress, _) => ScoreHeader(

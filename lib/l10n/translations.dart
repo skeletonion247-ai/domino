@@ -258,6 +258,11 @@ const Map<String, String> _ar = <String, String>{
   'ONLINE': 'أونلاين',
   'Guest account — no saved stats yet':
       'حساب ضيف — لا توجد إحصائيات محفوظة بعد',
+  'Reconnecting...': 'إعادة الاتصال...',
+  'Connection lost.': 'انقطع الاتصال.',
+  'The connection timed out.': 'انتهت مهلة الاتصال.',
+  'RETRY': 'إعادة المحاولة',
+  'LEAVE': 'خروج',
   'Watch the full ad to play again.': 'شاهد الإعلان كاملاً للعب مرة أخرى.',
 
   // Game widgets
