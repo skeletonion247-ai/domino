@@ -415,7 +415,28 @@ class Room {
 class Server {
   final List<Client> queue = [];
   final List<Room> rooms = [];
+  final Set<Client> _clients = {};
   final Map<int, Client> onlineUsers = {};
+
+  /// Distinct connected players: one entry per logged-in account, otherwise
+  /// per device (clientId), so an account socket and a game socket don't double
+  /// count. Includes guests and APK players, not just logged-in accounts.
+  int get _onlinePlayerCount {
+    final players = <String>{};
+    for (final client in _clients) {
+      if (!client.alive) continue;
+      final uid = client.userId;
+      if (uid != null) {
+        players.add('user:$uid');
+      } else if (client.clientId != null && client.clientId!.isNotEmpty) {
+        players.add('client:${client.clientId}');
+      } else {
+        players.add('socket:${identityHashCode(client)}');
+      }
+    }
+    return players.length;
+  }
+
   final Map<Room, Timer> _botTimers = {};
   final Map<Room, Timer> _handoverTimers = {};
 
@@ -675,7 +696,7 @@ h1{color:#0b2a5b} h2{margin-top:24px;color:#0b2a5b}
       'ORDER BY s.total_score DESC, s.wins DESC LIMIT 10',
     );
     return {
-      'online': onlineUsers.length,
+      'online': _onlinePlayerCount,
       'rooms': rooms.length,
       'queue': queue.length,
       'accounts': _count('SELECT COUNT(*) FROM users'),
@@ -868,6 +889,7 @@ tick(); setInterval(tick, 5000);
 
   void _onSocket(WebSocket socket) {
     final client = Client(socket, 'Player');
+    _clients.add(client);
     socket.listen(
       (raw) => _onMessage(client, raw),
       onDone: () => _onDisconnect(client),
@@ -945,6 +967,12 @@ tick(); setInterval(tick, 5000);
           break;
         case 'practice_result':
           _practiceResult(client, message);
+          break;
+        case 'identify':
+          final cid = (message['clientId'] as String?)?.trim();
+          if (cid != null && cid.isNotEmpty && cid.length <= 128) {
+            client.clientId = cid;
+          }
           break;
         case 'join':
           _join(client, message);
@@ -1987,7 +2015,25 @@ tick(); setInterval(tick, 5000);
   }
 
   void _onDisconnect(Client client) {
-    if (client.userId != null) onlineUsers.remove(client.userId);
+    // Both the account socket and the game socket can exist for one player.
+    // Only clear the account from onlineUsers when no socket remains, and pick
+    // another live socket as the replacement otherwise.
+    if (!_clients.remove(client)) return;
+    final uid = client.userId;
+    if (uid != null) {
+      Client? replacement;
+      for (final other in _clients) {
+        if (other.userId == uid && other.alive) {
+          replacement = other;
+          break;
+        }
+      }
+      if (replacement != null) {
+        onlineUsers[uid] = replacement;
+      } else {
+        onlineUsers.remove(uid);
+      }
+    }
     _leaveQueue(client);
     _detachFromRoom(client, permanent: false);
   }

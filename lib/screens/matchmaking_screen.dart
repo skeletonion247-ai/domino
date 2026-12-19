@@ -57,11 +57,6 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   int _coins = 0;
   int _gems = 0;
 
-  /// Stable id for this app session, so the server can put us back in a game
-  /// we left without quitting.
-  static final String _clientId =
-      'c${DateTime.now().microsecondsSinceEpoch}${math.Random().nextInt(1 << 30)}';
-
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
   Map<String, dynamic>? _state;
@@ -220,7 +215,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
       channel.sink.add(
         jsonEncode({
           'type': 'join',
-          'clientId': _clientId,
+          'clientId': AccountService.clientId,
           'name': _nameController.text.trim().isEmpty
               ? PlayerProfile.instance.name
               : _nameController.text.trim(),

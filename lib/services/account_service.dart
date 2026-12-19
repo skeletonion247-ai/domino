@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +12,11 @@ import 'player_profile.dart';
 class AccountService extends ChangeNotifier {
   AccountService._();
   static final AccountService instance = AccountService._();
+
+  /// Stable id for this app session, shared by the account socket and the game
+  /// socket so the server counts this device as one online player.
+  static final String clientId =
+      'c${DateTime.now().microsecondsSinceEpoch}${math.Random().nextInt(1 << 30)}';
 
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
@@ -123,6 +129,7 @@ class AccountService extends ChangeNotifier {
       await ch.ready;
       connected = true;
       notifyListeners();
+      _send({'type': 'identify', 'clientId': clientId});
       // Silent auto-login when a previous session token was saved.
       final savedToken = token;
       if (savedToken != null && savedToken.isNotEmpty) {
