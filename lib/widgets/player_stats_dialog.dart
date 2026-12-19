@@ -17,6 +17,8 @@ class PlayerStatsData {
   final int winStreak;
   final bool bot;
   final bool guest;
+  final int avatarIndex;
+  final String frameAsset;
 
   const PlayerStatsData({
     required this.name,
@@ -29,6 +31,8 @@ class PlayerStatsData {
     this.winStreak = 0,
     this.bot = false,
     this.guest = false,
+    this.avatarIndex = -1,
+    this.frameAsset = '',
   });
 
   factory PlayerStatsData.fromMap(Map<String, dynamic> m, {int team = 0}) =>
@@ -43,6 +47,8 @@ class PlayerStatsData {
         winStreak: (m['winStreak'] as num?)?.toInt() ?? 0,
         bot: m['bot'] == true,
         guest: m['guest'] == true,
+        avatarIndex: (m['avatar'] as num?)?.toInt() ?? -1,
+        frameAsset: (m['frame'] ?? '').toString(),
       );
 
   /// Practice bots have no account: give each a stable, plausible profile.
@@ -127,6 +133,8 @@ class PlayerStatsDialog extends StatelessWidget {
                     team: stats.team,
                     level: stats.level,
                     size: 72,
+                    avatarIndex: stats.avatarIndex,
+                    frameAsset: stats.frameAsset,
                   ),
                   const SizedBox(width: 14),
                   Expanded(

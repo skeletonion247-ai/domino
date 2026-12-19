@@ -23,6 +23,12 @@ int avatarIndexFor(String name) {
 String avatarAssetFor(String name) =>
     'assets/avatars/avatar_${avatarIndexFor(name) + 1}.png';
 
+/// The avatar the player picked (0-based). Falls back to the stable name hash
+/// when the server has no choice for that seat (bots, old clients).
+String avatarAssetForIndex(int index, String name) => index < 0
+    ? avatarAssetFor(name)
+    : 'assets/avatars/avatar_${index % kAvatarCount + 1}.png';
+
 /// Circular avatar image with a optional team-coloured ring.
 class TeamAvatar extends StatelessWidget {
   final String name;

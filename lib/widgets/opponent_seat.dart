@@ -30,6 +30,12 @@ class OpponentSeat extends StatelessWidget {
   /// Player level from the server (0 = derive from name).
   final int level;
 
+  /// Avatar the opponent picked (-1 = derive from name).
+  final int avatarIndex;
+
+  /// Frame the opponent equipped ('' = none).
+  final String frameAsset;
+
   /// Server-replicated ready cue only; never carries the tile identity.
   final bool hasStagedTile;
 
@@ -47,6 +53,8 @@ class OpponentSeat extends StatelessWidget {
     this.hideTiles = false,
     this.avatarKey,
     this.level = -1,
+    this.avatarIndex = -1,
+    this.frameAsset = '',
     this.hasStagedTile = false,
     this.onAvatarTap,
   });
@@ -166,6 +174,8 @@ class OpponentSeat extends StatelessWidget {
               team: player.team,
               level: level,
               size: 51,
+              avatarIndex: avatarIndex,
+              frameAsset: frameAsset,
             ),
           ),
         ],

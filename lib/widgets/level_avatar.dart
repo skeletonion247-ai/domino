@@ -45,6 +45,9 @@ class LevelAvatar extends StatelessWidget {
   final double size;
   final String frameAsset;
 
+  /// Picked avatar (0-based); -1 derives one from the name.
+  final int avatarIndex;
+
   const LevelAvatar({
     super.key,
     required this.name,
@@ -54,6 +57,7 @@ class LevelAvatar extends StatelessWidget {
     this.level = -1,
     this.size = 46,
     this.frameAsset = '',
+    this.avatarIndex = -1,
   });
 
   Widget _framed(int actualLevel) {
@@ -94,7 +98,7 @@ class LevelAvatar extends StatelessWidget {
                 minHeight: size * 0.92,
                 maxHeight: size * 0.92,
                 child: Image.asset(
-                  avatarAssetFor(name),
+                  avatarAssetForIndex(avatarIndex, name),
                   width: size * 0.92,
                   height: size * 0.92,
                   fit: BoxFit.cover,
@@ -192,7 +196,7 @@ class LevelAvatar extends StatelessWidget {
               padding: EdgeInsets.all(ring),
               child: ClipOval(
                 child: Image.asset(
-                  avatarAssetFor(name),
+                  avatarAssetForIndex(avatarIndex, name),
                   width: double.infinity,
                   height: double.infinity,
                   fit: BoxFit.cover,
@@ -200,9 +204,7 @@ class LevelAvatar extends StatelessWidget {
                     color: const Color(0xFF263238),
                     child: Center(
                       child: Text(
-                        name.isEmpty
-                            ? '?'
-                            : name.substring(0, 1).toUpperCase(),
+                        name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(),
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: size * 0.3,

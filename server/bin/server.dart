@@ -95,6 +95,10 @@ class Client {
   int level = 0;
   int xp = 0;
 
+  /// Cosmetic identity relayed to the other seats. -1 / '' means unknown.
+  int avatarIndex = -1;
+  String frameAsset = '';
+
   /// Stable id sent by the app, so a player can rejoin after leaving.
   String? clientId;
 
@@ -123,6 +127,7 @@ class Room {
   int right = -1;
   int turn = 0;
   int passes = 0;
+  int doublesPlayed = 0;
   String status = 'playing';
   String? lastMessage;
   int? winningTeam;
@@ -404,6 +409,8 @@ class Room {
               'team': i % 2,
               'bot': seats[i] == null,
               'level': seats[i]?.level ?? -1,
+              'avatar': seats[i]?.avatarIndex ?? -1,
+              'frame': seats[i]?.frameAsset ?? '',
             },
         ],
         if (note != null) 'message': note,
@@ -1024,6 +1031,19 @@ tick(); setInterval(tick, 5000);
     final cid = (message['clientId'] as String?)?.trim();
     if (cid != null && cid.isNotEmpty) client.clientId = cid;
 
+    // Cosmetic identity is relayed to the other seats so opponents see the
+    // avatar and frame the player actually picked. Validate before trusting it.
+    final rawAvatar = message['avatar'];
+    if (rawAvatar is num) {
+      client.avatarIndex = rawAvatar.toInt().clamp(0, 7);
+    }
+    final rawFrame = (message['frame'] as String?)?.trim();
+    if (rawFrame != null &&
+        rawFrame.startsWith('assets/frames/') &&
+        rawFrame.length <= 120) {
+      client.frameAsset = rawFrame;
+    }
+
     // Back into a game this player left running?
     if (_resumeRoom(client)) return;
 
@@ -1071,6 +1091,8 @@ tick(); setInterval(tick, 5000);
             'team': i % 2,
             'bot': room.seats[i] == null,
             'level': room.seats[i]?.level ?? -1,
+            'avatar': room.seats[i]?.avatarIndex ?? -1,
+            'frame': room.seats[i]?.frameAsset ?? '',
           },
       ],
     });
@@ -1129,6 +1151,8 @@ tick(); setInterval(tick, 5000);
                 'team': i % 2,
                 'bot': room.seats[i] == null,
                 'level': room.seats[i]?.level ?? -1,
+                'avatar': room.seats[i]?.avatarIndex ?? -1,
+                'frame': room.seats[i]?.frameAsset ?? '',
               },
           ],
         });
@@ -1160,6 +1184,8 @@ tick(); setInterval(tick, 5000);
               'you': c == queue[i],
               'bot': false,
               'level': c.level,
+              'avatar': c.avatarIndex,
+              'frame': c.frameAsset,
             },
         ],
       });
@@ -1381,6 +1407,13 @@ tick(); setInterval(tick, 5000);
         'UPDATE missions SET progress = progress + 1 WHERE user_id=? AND mission_key=?',
         [client.userId, 'play3'],
       );
+      // doubles5: every double placed in this match counts once.
+      if (room.doublesPlayed > 0) {
+        db.execute(
+          'UPDATE missions SET progress = progress + ? WHERE user_id=? AND mission_key=?',
+          [room.doublesPlayed, client.userId, 'doubles5'],
+        );
+      }
       // score100: cumulative total score
       final tsRows = db.select(
           'SELECT total_score FROM stats WHERE user_id=?', [client.userId]);
@@ -1481,6 +1514,17 @@ tick(); setInterval(tick, 5000);
     );
     final streak =
         streakRows.isEmpty ? 0 : (streakRows.first['win_streak'] as int);
+    // Practice advances the same per-account missions as online play, except
+    // score100 which tracks the competitive total score.
+    _ensureMissionRows(client.userId!);
+    db.execute(
+      'UPDATE missions SET progress = progress + 1 WHERE user_id=? AND mission_key=?',
+      [client.userId, 'play3'],
+    );
+    db.execute(
+      'UPDATE missions SET progress = ? WHERE user_id=? AND mission_key=?',
+      [streak, client.userId, 'win2'],
+    );
     final gained = Progression.matchXp(
       win: win,
       matchPoints: points,
@@ -1787,6 +1831,8 @@ tick(); setInterval(tick, 5000);
         'bot': true,
         'guest': false,
         'level': -1,
+        'avatar': -1,
+        'frame': '',
         'gamesPlayed': 0,
         'wins': 0,
         'losses': 0,
@@ -1829,6 +1875,8 @@ tick(); setInterval(tick, 5000);
       'bot': false,
       'guest': uid == null,
       'level': level,
+      'avatar': target.avatarIndex,
+      'frame': target.frameAsset,
       'gamesPlayed': games,
       'wins': wins,
       'losses': losses,
@@ -1892,6 +1940,8 @@ tick(); setInterval(tick, 5000);
               'team': i % 2,
               'bot': room.seats[i] == null,
               'level': room.seats[i]?.level ?? -1,
+              'avatar': room.seats[i]?.avatarIndex ?? -1,
+              'frame': room.seats[i]?.frameAsset ?? '',
             },
         ],
       });
@@ -1907,6 +1957,7 @@ tick(); setInterval(tick, 5000);
     final tile = Tile(rawTile[0] as int, rawTile[1] as int);
     room.play(client.seat!, tile, (message['side'] as String?) ?? 'right');
     room.setStaged(client.seat!, false);
+    if (tile.a == tile.b) room.doublesPlayed++;
     _publishRoom(room);
   }
 

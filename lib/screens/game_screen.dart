@@ -1510,6 +1510,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                 level: PlayerProfile.instance.level,
                 stagedTile: _stagedTile,
                 frameAsset: PlayerProfile.instance.frameAsset,
+                avatarIndex: PlayerProfile.instance.avatarIndex,
               ),
             ),
           ],

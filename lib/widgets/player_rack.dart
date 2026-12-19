@@ -43,6 +43,9 @@ class PlayerRack extends StatelessWidget {
   /// Selected frame image for the local player.
   final String frameAsset;
 
+  /// Picked avatar for the local player (0-based; -1 derives from the name).
+  final int avatarIndex;
+
   const PlayerRack({
     super.key,
     required this.hand,
@@ -60,6 +63,7 @@ class PlayerRack extends StatelessWidget {
     this.team = 0,
     this.level = 0,
     this.stagedTile,
+    this.avatarIndex = -1,
     this.frameAsset = '',
   });
 
@@ -157,6 +161,7 @@ class PlayerRack extends StatelessWidget {
                       level: level,
                       size: 48,
                       frameAsset: frameAsset,
+                      avatarIndex: avatarIndex,
                     ),
                   ],
                 ),

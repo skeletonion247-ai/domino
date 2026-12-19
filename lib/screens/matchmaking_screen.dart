@@ -219,6 +219,8 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
           'name': _nameController.text.trim().isEmpty
               ? PlayerProfile.instance.name
               : _nameController.text.trim(),
+          'avatar': PlayerProfile.instance.avatarIndex,
+          'frame': PlayerProfile.instance.frameAsset,
           if ((_authToken ?? AccountService.instance.token) != null)
             'token': _authToken ?? AccountService.instance.token,
         }),
@@ -1389,6 +1391,8 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
             you: p['you'] == true,
             bot: p['bot'] == true,
             level: (p['level'] as num?)?.toInt() ?? -1,
+            avatarIndex: (p['avatar'] as num?)?.toInt() ?? -1,
+            frameAsset: (p['frame'] ?? '').toString(),
           ),
         );
       } else if (_queuePlayers.isEmpty && i == 0) {
@@ -1799,6 +1803,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                 level: PlayerProfile.instance.level,
                 stagedTile: _stagedTile,
                 frameAsset: PlayerProfile.instance.frameAsset,
+                avatarIndex: PlayerProfile.instance.avatarIndex,
               ),
             ),
           ],
@@ -1818,6 +1823,8 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     final data = players[seat] as Map;
     final handCount = (counts[seat] as num).toInt();
     final seatLevel = (data['level'] as num?)?.toInt() ?? 0;
+    final seatAvatar = (data['avatar'] as num?)?.toInt() ?? -1;
+    final seatFrame = (data['frame'] ?? '').toString();
     final player = Player(
       name: data['name']?.toString() ?? 'Player ${seat + 1}',
       team: seat % 2,
@@ -1831,6 +1838,8 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
         layoutIndex: layoutIndex,
         isCurrentTurn: _turn == seat,
         turnProgress: _turn == seat ? progress : 1,
+        avatarIndex: seatAvatar,
+        frameAsset: seatFrame,
         direction: direction,
         hideTiles: _revealing,
         avatarKey: avatarKey,

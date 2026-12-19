@@ -10,12 +10,16 @@ class MatchmakingSeatData {
   final bool you;
   final bool bot;
   final int level;
+  final int avatarIndex;
+  final String frameAsset;
 
   const MatchmakingSeatData({
     this.name = '',
     this.you = false,
     this.bot = false,
     this.level = -1,
+    this.avatarIndex = -1,
+    this.frameAsset = '',
   });
 
   bool get isOpen => name.isEmpty;
@@ -214,7 +218,14 @@ class _OccupiedSeat extends StatelessWidget {
       ),
       child: Row(
         children: [
-          LevelAvatar(name: seat.name, team: team, level: seat.level, size: 48),
+          LevelAvatar(
+            name: seat.name,
+            team: team,
+            level: seat.level,
+            size: 48,
+            avatarIndex: seat.avatarIndex,
+            frameAsset: seat.frameAsset,
+          ),
           const SizedBox(width: 9),
           Expanded(
             child: Column(
