@@ -101,7 +101,7 @@ class PlayerRack extends StatelessWidget {
             ),
           ),
           Positioned(
-            left: 56,
+            left: 64,
             right: 12,
             top: 2,
             bottom: 2,
@@ -128,23 +128,23 @@ class PlayerRack extends StatelessWidget {
                   ),
           ),
           Positioned(
-            left: 6,
+            left: 4,
             top: 4,
             child: GestureDetector(
               key: avatarKey,
               behavior: HitTestBehavior.opaque,
               onTap: onAvatarTap,
               child: SizedBox(
-                width: 51,
-                height: 51,
+                width: 58,
+                height: 58,
                 child: Stack(
                   alignment: Alignment.center,
                   clipBehavior: Clip.none,
                   children: [
                     if (isMyTurn)
                       SizedBox(
-                        width: 59,
-                        height: 59,
+                        width: 66,
+                        height: 66,
                         child: CircularProgressIndicator(
                           value: turnFraction.clamp(0.0, 1.0),
                           strokeWidth: 5,
@@ -155,13 +155,32 @@ class PlayerRack extends StatelessWidget {
                           ),
                         ),
                       ),
-                    LevelAvatar(
-                      name: tr(playerName),
-                      team: team,
-                      level: level,
-                      size: 51,
-                      frameAsset: frameAsset,
-                      avatarIndex: avatarIndex,
+                    Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.35),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                          if (isMyTurn)
+                            BoxShadow(
+                              color: const Color(
+                                0xFFFFD700,
+                              ).withValues(alpha: 0.5),
+                              blurRadius: 12,
+                            ),
+                        ],
+                      ),
+                      child: LevelAvatar(
+                        name: tr(playerName),
+                        team: team,
+                        level: level,
+                        size: 58,
+                        frameAsset: frameAsset,
+                        avatarIndex: avatarIndex,
+                      ),
                     ),
                   ],
                 ),

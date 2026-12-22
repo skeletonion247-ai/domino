@@ -249,14 +249,14 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
     final profile = PlayerProfile.instance;
     return _Panel(
       radius: 20,
-      padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
       child: Row(
         children: [
           LevelAvatar(
             name: profile.name,
             team: 0,
             level: profile.level,
-            size: 50,
+            size: 60,
             frameAsset: profile.frameAsset,
           ),
           const SizedBox(width: 10),
@@ -265,22 +265,32 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  profile.name,
-                  style: const TextStyle(
-                    color: _C.navy,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1,
-                  ),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        profile.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _C.navy,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    _levelChip(profile.level),
+                  ],
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 7),
                 Container(
-                  height: 7,
+                  height: 8,
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
                     color: _C.navy.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(4),
+                    borderRadius: BorderRadius.circular(5),
                   ),
                   child: Align(
                     alignment: Alignment.centerLeft,
@@ -296,7 +306,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
                     ),
                   ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 4),
                 Text(
                   '${profile.xp} / ${profile.xpGoal} XP',
                   style: TextStyle(
@@ -308,7 +318,44 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
               ],
             ),
           ),
+          const SizedBox(width: 4),
+          Icon(
+            Icons.chevron_right_rounded,
+            color: _C.navy.withValues(alpha: 0.28),
+            size: 22,
+          ),
         ],
+      ),
+    );
+  }
+
+  /// Small gold level badge next to the player name.
+  Widget _levelChip(int level) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [_C.gold, _C.goldDeep],
+        ),
+        borderRadius: BorderRadius.circular(8),
+        boxShadow: [
+          BoxShadow(
+            color: _C.goldDeep.withValues(alpha: 0.4),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Text(
+        '${tr('LEVEL')} $level',
+        style: const TextStyle(
+          color: _C.navy,
+          fontSize: 8.5,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.6,
+        ),
       ),
     );
   }
@@ -347,26 +394,56 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
+        Stack(
+          alignment: Alignment.center,
           children: [
-            Transform(
-              alignment: Alignment.center,
-              transform: _perspective(ry: 0.5)..rotateZ(-0.22),
-              child: const SpriteDominoTile(
-                tile: DominoTile(6, 6),
-                scale: 0.42,
+            // Soft halo so the gold logo pops off the sky.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    width: 340,
+                    height: 150,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          _C.gold.withValues(alpha: 0.22),
+                          _C.gold.withValues(alpha: 0.07),
+                          _C.gold.withValues(alpha: 0.0),
+                        ],
+                        stops: const [0.0, 0.55, 1.0],
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-            const SizedBox(width: 8),
-            _extrudedTitle('DOMINOES'),
-            const SizedBox(width: 8),
-            Transform(
-              alignment: Alignment.center,
-              transform: _perspective(ry: -0.5)..rotateZ(0.22),
-              child: const SpriteDominoTile(
-                tile: DominoTile(4, 1),
-                scale: 0.42,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Transform(
+                    alignment: Alignment.center,
+                    transform: _perspective(ry: 0.5)..rotateZ(-0.22),
+                    child: const SpriteDominoTile(
+                      tile: DominoTile(6, 6),
+                      scale: 0.42,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _extrudedTitle('DOMINOES'),
+                  const SizedBox(width: 8),
+                  Transform(
+                    alignment: Alignment.center,
+                    transform: _perspective(ry: -0.5)..rotateZ(0.22),
+                    child: const SpriteDominoTile(
+                      tile: DominoTile(4, 1),
+                      scale: 0.42,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -512,6 +589,8 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
                 'assets/ui/icon_ico_white_tiles.png',
                 width: 20,
                 height: 20,
+                color: _C.navy,
+                colorBlendMode: BlendMode.srcIn,
               ),
               '2 v 2 ONLINE',
             ),
@@ -556,16 +635,26 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
                 ]
               : null,
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            icon,
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? Colors.white.withValues(alpha: 0.32)
+                      : _C.navy.withValues(alpha: 0.07),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: icon,
+              ),
+              const SizedBox(width: 8),
+              Text(
                 tr(label),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: selected ? _C.navy : _C.skyDeep,
                   fontSize: 12,
@@ -573,8 +662,8 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
                   letterSpacing: 0.4,
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -597,21 +686,43 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
           ? const [_C.gold, _C.goldDeep]
           : const [Colors.white, _C.frost],
       edgeColor: selected ? _C.goldEdge : _C.frostEdge,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Image.asset(icon, width: 20, height: 20),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              color: selected ? _C.navy : _C.skyDeep,
-              fontSize: 13,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 1,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.asset(icon, width: 20, height: 20),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                color: selected ? _C.navy : _C.skyDeep,
+                fontSize: 13,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1,
+              ),
             ),
-          ),
-        ],
+            if (!selected) ...[
+              const SizedBox(width: 5),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: _C.navy.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  tr('SOON'),
+                  style: TextStyle(
+                    color: _C.navy.withValues(alpha: 0.55),
+                    fontSize: 7.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -620,7 +731,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
     final profile = PlayerProfile.instance;
     return _Panel(
       radius: 18,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
       child: Row(
         children: [
           _stat('${profile.wins}', 'WINS', _C.greenDeep),
@@ -707,7 +818,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
           width: 268,
           child: _PressButton(
             onTap: _openGame,
-            height: 68,
+            height: 74,
             depth: 12,
             radius: 24,
             faceColors: const [_C.green, _C.greenDeep],
@@ -717,8 +828,8 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 32,
-                  height: 32,
+                  width: 34,
+                  height: 34,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: Colors.white.withValues(alpha: 0.25),
@@ -735,17 +846,33 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  tr('PLAY'),
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 5,
-                    shadows: [
-                      Shadow(color: _C.greenEdge, offset: Offset(0, 2.5)),
-                    ],
-                  ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tr('PLAY'),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 27,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 5,
+                        height: 1.05,
+                        shadows: [
+                          Shadow(color: _C.greenEdge, offset: Offset(0, 2.5)),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      _vsBots ? tr('PRACTICE VS BOTS') : tr('2 v 2 ONLINE'),
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.82),
+                        fontSize: 9,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.6,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

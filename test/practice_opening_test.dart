@@ -35,36 +35,52 @@ void main() {
     PracticeSession.instance.clear();
   }
 
-  testWidgets('first hand / after a draw: the 6-6 is played automatically',
-      (tester) async {
-    final session = prepareSession(lastHandBlocked: true, lastWinnerSeat: 3);
+  testWidgets('first hand: the 6-6 is played automatically', (tester) async {
+    PracticeSession.instance.clear();
 
-    await tester.pumpWidget(
-      const MaterialApp(home: GameScreen()),
-    );
+    await tester.pumpWidget(const MaterialApp(home: GameScreen()));
     await tester.pump();
 
+    final session = PracticeSession.instance;
     // The opening 6-6 is already on the board, and the dealt hands hold the
     // other 27 tiles.
     expect(session.board.length, 1);
     expect(session.board.first.tile, const DominoTile(6, 6));
-    final dealt = session.hand.length +
+    final dealt =
+        session.hand.length +
         session.players.fold<int>(0, (sum, p) => sum + p.hand.length);
     expect(dealt, 27);
 
     await unmount(tester);
   });
 
-  testWidgets('after a normal win: winner opens with any tile (empty board)',
-      (tester) async {
+  testWidgets('after a normal win: winner opens with any tile (empty board)', (
+    tester,
+  ) async {
     final session = prepareSession(lastHandBlocked: false, lastWinnerSeat: 2);
 
-    await tester.pumpWidget(
-      const MaterialApp(home: GameScreen()),
-    );
+    await tester.pumpWidget(const MaterialApp(home: GameScreen()));
     await tester.pump();
 
     // No tile is pre-placed; everybody still holds their full 7 tiles.
+    expect(session.board, isEmpty);
+    expect(session.hand.length, 7);
+    for (var i = 1; i < session.players.length; i++) {
+      expect(session.players[i].hand.length, 7);
+    }
+
+    await unmount(tester);
+  });
+
+  testWidgets('after a blocked hand: the winning player opens any tile', (
+    tester,
+  ) async {
+    final session = prepareSession(lastHandBlocked: true, lastWinnerSeat: 3);
+
+    await tester.pumpWidget(const MaterialApp(home: GameScreen()));
+    await tester.pump();
+
+    // No 6-6 is auto-played: the winning-team opener chooses any tile.
     expect(session.board, isEmpty);
     expect(session.hand.length, 7);
     for (var i = 1; i < session.players.length; i++) {

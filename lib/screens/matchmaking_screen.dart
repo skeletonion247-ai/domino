@@ -506,8 +506,9 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     });
   }
 
-  /// The first hand and the hand after a draw always open with the 6-6. When
-  /// this client owns it, play it automatically so nobody has to hunt for it.
+  /// Only the first hand of a match opens with the highest double, played
+  /// automatically when this client owns it. After any finished hand the
+  /// server sets freeOpening and the winner picks their opening tile.
   void _maybeAutoOpening() {
     if (!_myTurn || !_board.isEmpty || _freeOpening) {
       _openingPending = false;
@@ -1560,227 +1561,158 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   }
 
   Widget _buildMatchmaking() {
-    final joining =
-        _phase == 'connecting' || _phase == 'queue' || _phase == 'playing';
+    if (!widget.autoJoin && _phase == 'ready') return _buildManualLobby();
+    final status = _phase == 'connecting'
+        ? tr('CONNECTING')
+        : _phase == 'playing'
+        ? tr('MATCH FOUND')
+        : '${tr('SEARCHING FOR PLAYERS')}  ·  ${_secondsRemaining}${tr('s')}';
+    return MatchmakingLobby(
+      seats: _lobbySeats(),
+      status: status,
+      error: _error == null ? null : tr(_error!),
+      onCancel: _leave,
+      banner: _reconnecting ? _connectionBanner() : null,
+    );
+  }
+
+  /// Manual server/account setup (only when [MatchmakingScreen.autoJoin] is off).
+  Widget _buildManualLobby() {
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              ArcadeColors.skyTop,
-              ArcadeColors.skyMid,
-              ArcadeColors.navy,
-            ],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(18),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 500),
-                child: ArcadePanel(
-                  radius: 28,
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+      backgroundColor: ArcadeColors.navyDeep,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_reconnecting) ...[
+                    _connectionBanner(),
+                    const SizedBox(height: 12),
+                  ],
+                  TextField(
+                    controller: _nameController,
+                    maxLength: 16,
+                    decoration: InputDecoration(
+                      labelText: tr('Player name'),
+                      filled: true,
+                      fillColor: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _serverController,
+                    decoration: InputDecoration(
+                      labelText: tr('Game server host'),
+                      hintText: 'domino.sahla4eco.com',
+                      filled: true,
+                      fillColor: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _usernameController,
+                    decoration: InputDecoration(
+                      labelText: tr('Account username'),
+                      filled: true,
+                      fillColor: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _passwordController,
+                    obscureText: true,
+                    decoration: InputDecoration(
+                      labelText: tr('Account password'),
+                      filled: true,
+                      fillColor: Colors.white,
+                    ),
+                  ),
+                  if (_authMessage != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _authMessage!,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Row(
                     children: [
-                      const _LobbyHeader(),
-                      if (_reconnecting) ...[
-                        const SizedBox(height: 12),
-                        _connectionBanner(),
-                      ],
-                      const SizedBox(height: 16),
-                      MatchmakingTeamBoard(seats: _lobbySeats()),
-                      const SizedBox(height: 12),
-                      const _MatchmakingHint(),
-                      const SizedBox(height: 18),
-                      if (!widget.autoJoin && !joining) ...[
-                        TextField(
-                          controller: _nameController,
-                          maxLength: 16,
-                          decoration: InputDecoration(
-                            labelText: tr('Player name'),
-                            filled: true,
-                            fillColor: Colors.white,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
+                      Expanded(
+                        child: _MiniButton(
+                          'REGISTER',
+                          () => _sendAuth('register'),
+                          const [ArcadeColors.skyTop, ArcadeColors.skyMid],
+                          ArcadeColors.skyDeep,
                         ),
-                        const SizedBox(height: 8),
-                        TextField(
-                          controller: _serverController,
-                          decoration: InputDecoration(
-                            labelText: tr('Game server host'),
-                            hintText: 'domino.sahla4eco.com',
-                            filled: true,
-                            fillColor: Colors.white,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _MiniButton(
+                          'LOGIN',
+                          () => _sendAuth('login'),
+                          const [ArcadeColors.green, ArcadeColors.greenDeep],
+                          ArcadeColors.greenEdge,
                         ),
-                        const SizedBox(height: 8),
-                        TextField(
-                          controller: _usernameController,
-                          decoration: InputDecoration(
-                            labelText: tr('Account username'),
-                            filled: true,
-                            fillColor: Colors.white,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _MiniButton(
+                          'RANKS',
+                          () {
+                            _ensureConnected()
+                                .then((_) => _send({'type': 'leaderboard'}))
+                                .catchError(_connectionFailed);
+                          },
+                          const [ArcadeColors.gold, ArcadeColors.goldDeep],
+                          ArcadeColors.goldEdge,
+                          textColor: ArcadeColors.navy,
                         ),
-                        const SizedBox(height: 8),
-                        TextField(
-                          controller: _passwordController,
-                          obscureText: true,
-                          decoration: InputDecoration(
-                            labelText: tr('Account password'),
-                            filled: true,
-                            fillColor: Colors.white,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                        ),
-                        if (_authMessage != null) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            _authMessage!,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                        ],
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _MiniButton(
-                                'REGISTER',
-                                () => _sendAuth('register'),
-                                const [
-                                  ArcadeColors.skyTop,
-                                  ArcadeColors.skyMid,
-                                ],
-                                ArcadeColors.skyDeep,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _MiniButton(
-                                'LOGIN',
-                                () => _sendAuth('login'),
-                                const [
-                                  ArcadeColors.green,
-                                  ArcadeColors.greenDeep,
-                                ],
-                                ArcadeColors.greenEdge,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _MiniButton(
-                                'RANKS',
-                                () {
-                                  _ensureConnected()
-                                      .then((_) {
-                                        _send({'type': 'leaderboard'});
-                                      })
-                                      .catchError((error) {
-                                        _connectionFailed(error);
-                                      });
-                                },
-                                const [
-                                  ArcadeColors.gold,
-                                  ArcadeColors.goldDeep,
-                                ],
-                                ArcadeColors.goldEdge,
-                                textColor: ArcadeColors.navy,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          '${tr('Coins:')} $_coins   ${tr('Gems:')} $_gems',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: ArcadeButton(
-                            onTap: _joinQueue,
-                            faceColors: const [
-                              ArcadeColors.green,
-                              ArcadeColors.greenDeep,
-                            ],
-                            edgeColor: ArcadeColors.greenEdge,
-                            child: Center(
-                              child: Text(
-                                tr('JOIN MATCHMAKING'),
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 1,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ] else ...[
-                        _QueueStatus(
-                          phase: _phase,
-                          secondsRemaining: _secondsRemaining,
-                          waiting: _waiting,
-                        ),
-                        const SizedBox(height: 14),
-                        SizedBox(
-                          width: double.infinity,
-                          child: ArcadeButton(
-                            onTap: _leave,
-                            height: 44,
-                            depth: 5,
-                            radius: 14,
-                            faceColors: const [
-                              Colors.white,
-                              ArcadeColors.frost,
-                            ],
-                            edgeColor: ArcadeColors.frostEdge,
-                            child: Text(
-                              tr('CANCEL'),
-                              style: TextStyle(
-                                color: ArcadeColors.navy,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 1.4,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                      if (_error != null) ...[
-                        const SizedBox(height: 14),
-                        Text(
-                          tr(_error!),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.red),
-                        ),
-                      ],
-                      if (!widget.autoJoin)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 16),
-                          child: TextButton(
-                            onPressed: _leave,
-                            child: Text(tr('BACK')),
-                          ),
-                        ),
+                      ),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '${tr('Coins:')} $_coins   ${tr('Gems:')} $_gems',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ArcadeButton(
+                    onTap: _joinQueue,
+                    faceColors: const [
+                      ArcadeColors.green,
+                      ArcadeColors.greenDeep,
+                    ],
+                    edgeColor: ArcadeColors.greenEdge,
+                    child: Center(
+                      child: Text(
+                        tr('JOIN MATCHMAKING'),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      tr(_error!),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.redAccent),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  TextButton(onPressed: _leave, child: Text(tr('BACK'))),
+                ],
               ),
             ),
           ),
@@ -1808,6 +1740,8 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                 team2Score: (scores[1] as num).toInt(),
                 targetScore: 100,
                 turnFraction: progress,
+                team1Name: _teamLabel(0, players),
+                team2Name: _teamLabel(1, players),
                 onMenu: _confirmLeave,
                 team1Key: _team1Key,
                 team2Key: _team2Key,
@@ -2014,6 +1948,18 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     showPlayerStats(context, data);
   }
 
+  String _teamLabel(int team, List<dynamic> players) {
+    String at(int seat) {
+      if (seat < players.length && players[seat] is Map) {
+        final name = ((players[seat] as Map)['name'] ?? '').toString().trim();
+        if (name.isNotEmpty) return name;
+      }
+      return 'Player ${seat + 1}';
+    }
+
+    return '${at(team)} & ${at(team + 2)}';
+  }
+
   String _playerName(int seat, List<dynamic> players) {
     if (seat < 0 || seat >= players.length) return tr('PLAYER');
     return ((players[seat] as Map)['name'] ?? tr('PLAYER'))
@@ -2028,273 +1974,6 @@ class _FeltBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const FeltTable();
-  }
-}
-
-/// Raised 3D title plate for the lobby card.
-class _LobbyHeader extends StatelessWidget {
-  const _LobbyHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 82,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(21),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF173F7A), ArcadeColors.navy, ArcadeColors.navyDeep],
-        ),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.32),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: ArcadeColors.navyDeep.withValues(alpha: 0.38),
-            blurRadius: 16,
-            offset: const Offset(0, 7),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -14,
-            top: -25,
-            child: Icon(
-              Icons.sports_esports_rounded,
-              size: 118,
-              color: Colors.white.withValues(alpha: 0.045),
-            ),
-          ),
-          Positioned.fill(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Row(
-                children: [
-                  _HeaderIcon(),
-                  SizedBox(width: 13),
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr('ONLINE  •  2V2'),
-                        style: TextStyle(
-                          color: ArcadeColors.gold,
-                          fontSize: 9,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.8,
-                        ),
-                      ),
-                      SizedBox(height: 3),
-                      Text(
-                        tr('FIND A MATCH'),
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 19,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.3,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Spacer(),
-                  Icon(
-                    Icons.wifi_tethering_rounded,
-                    color: Color(0xFF65E6A7),
-                    size: 22,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HeaderIcon extends StatelessWidget {
-  const _HeaderIcon();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 46,
-      height: 46,
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.11),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-      ),
-      child: const Icon(Icons.groups_rounded, color: Colors.white, size: 26),
-    );
-  }
-}
-
-class _MatchmakingHint extends StatelessWidget {
-  const _MatchmakingHint();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-      decoration: BoxDecoration(
-        color: ArcadeColors.navy.withValues(alpha: 0.045),
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: ArcadeColors.navy.withValues(alpha: 0.07)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(
-            Icons.timer_outlined,
-            size: 15,
-            color: ArcadeColors.skyDeep,
-          ),
-          const SizedBox(width: 7),
-          Flexible(
-            child: Text(
-              tr('20 seconds to find players · bots fill open seats'),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: ArcadeColors.navy.withValues(alpha: 0.72),
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Queue status strip: countdown + filled seats.
-class _QueueStatus extends StatelessWidget {
-  final String phase;
-  final int secondsRemaining;
-  final int waiting;
-
-  const _QueueStatus({
-    required this.phase,
-    required this.secondsRemaining,
-    required this.waiting,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final connecting = phase == 'connecting';
-    final starting = phase == 'playing';
-    final title = connecting
-        ? tr('CONNECTING')
-        : starting
-        ? tr('MATCH FOUND')
-        : tr('SEARCHING FOR PLAYERS');
-    final detail = connecting
-        ? tr('Reaching the game server…')
-        : starting
-        ? tr('Preparing your table…')
-        : '${tr('Bots fill open seats in')} ${secondsRemaining}${tr('s')}';
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF173F7A), ArcadeColors.navyDeep],
-        ),
-        borderRadius: BorderRadius.circular(17),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
-        boxShadow: [
-          BoxShadow(
-            color: ArcadeColors.navy.withValues(alpha: 0.2),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 38,
-            height: 38,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                if (connecting || starting)
-                  const SizedBox(
-                    width: 30,
-                    height: 30,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      valueColor: AlwaysStoppedAnimation(ArcadeColors.gold),
-                      backgroundColor: Color(0x33FFFFFF),
-                    ),
-                  )
-                else
-                  _CountdownRing(fraction: secondsRemaining / 20),
-                if (!connecting && !starting)
-                  Text(
-                    '$waiting',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  detail,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.7),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-            ),
-            child: Text(
-              '$waiting/4',
-              style: const TextStyle(
-                color: ArcadeColors.gold,
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
 
@@ -2358,39 +2037,6 @@ class _LobbyEntrance extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-/// Seat slot that pops its card in when a player joins the queue.
-/// 20-second ring that drains smoothly, amber then red near the end.
-class _CountdownRing extends StatelessWidget {
-  final double fraction;
-
-  const _CountdownRing({required this.fraction});
-
-  @override
-  Widget build(BuildContext context) {
-    final f = fraction.clamp(0.0, 1.0);
-    final color = f > 0.45
-        ? ArcadeColors.aquaDeep
-        : f > 0.2
-        ? ArcadeColors.goldDeep
-        : const Color(0xFFD32F2F);
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: f),
-      duration: const Duration(milliseconds: 850),
-      curve: Curves.linear,
-      builder: (context, value, _) => SizedBox(
-        width: 26,
-        height: 26,
-        child: CircularProgressIndicator(
-          value: value,
-          strokeWidth: 3.4,
-          backgroundColor: const Color(0x1A0B2A5B),
-          valueColor: AlwaysStoppedAnimation(color),
-        ),
-      ),
     );
   }
 }

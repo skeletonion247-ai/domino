@@ -87,6 +87,7 @@ const Map<String, String> _ar = <String, String>{
   'RECENT MATCHES': 'المباريات الأخيرة',
   'COINS': 'العملات',
   'GEMS': 'الأحجار الكريمة',
+  'SOON': 'قريباً',
   'STREAK': 'السلسلة',
   'WINS': 'الانتصارات',
   'LOSSES': 'الهزائم',

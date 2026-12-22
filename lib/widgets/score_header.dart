@@ -65,6 +65,7 @@ class ScoreHeader extends StatelessWidget {
                     child: KeyedSubtree(
                       key: team1Key,
                       child: _teamBlock(
+                        context,
                         tr(team1Name),
                         team1Score,
                         _team1,
@@ -79,6 +80,7 @@ class ScoreHeader extends StatelessWidget {
                     child: KeyedSubtree(
                       key: team2Key,
                       child: _teamBlock(
+                        context,
                         tr(team2Name),
                         team2Score,
                         _team2,
@@ -145,6 +147,7 @@ class ScoreHeader extends StatelessWidget {
   }
 
   Widget _teamBlock(
+    BuildContext context,
     String name,
     int score,
     Color color,
@@ -152,36 +155,52 @@ class ScoreHeader extends StatelessWidget {
     required bool leading,
     bool alignRight = false,
   }) {
+    final maxLabelWidth = (MediaQuery.sizeOf(context).width / 2 - 76).clamp(
+      60.0,
+      220.0,
+    );
     final dot = Container(
       width: 8,
       height: 8,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: color,
-        boxShadow: [BoxShadow(color: color.withValues(alpha: 0.7), blurRadius: 5)],
+        boxShadow: [
+          BoxShadow(color: color.withValues(alpha: 0.7), blurRadius: 5),
+        ],
       ),
     );
 
     return Column(
-      crossAxisAlignment:
-          alignRight ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      crossAxisAlignment: alignRight
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (!alignRight) ...[dot, const SizedBox(width: 5)],
-            Text(
-              name.toUpperCase(),
-              style: TextStyle(
-                color: ArcadeColors.navy.withValues(alpha: 0.75),
-                fontSize: 10,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1,
-              ),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxLabelWidth),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: alignRight
+                ? Alignment.centerRight
+                : Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!alignRight) ...[dot, const SizedBox(width: 5)],
+                Text(
+                  name.toUpperCase(),
+                  style: TextStyle(
+                    color: ArcadeColors.navy.withValues(alpha: 0.75),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1,
+                  ),
+                ),
+                if (alignRight) ...[const SizedBox(width: 5), dot],
+              ],
             ),
-            if (alignRight) ...[const SizedBox(width: 5), dot],
-          ],
+          ),
         ),
         const SizedBox(height: 1),
         Text(
@@ -414,5 +433,4 @@ class ScoreHeader extends StatelessWidget {
       ),
     );
   }
-
 }

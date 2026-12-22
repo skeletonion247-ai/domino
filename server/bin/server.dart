@@ -307,23 +307,26 @@ class Room {
   }
 
   void _blocked() {
-    nextStarter = null;
-    var bestSeat = 0;
-    var bestScore = 1 << 30;
-    for (var i = 0; i < 4; i++) {
-      final score = hands[i].fold<int>(0, (sum, t) => sum + t.pips);
-      if (score < bestScore) {
-        bestScore = score;
-        bestSeat = i;
+    final teamPips = [0, 1].map((team) {
+      var total = 0;
+      for (var i = team; i < 4; i += 2) {
+        total += hands[i].fold<int>(0, (sum, t) => sum + t.pips);
+      }
+      return total;
+    }).toList();
+    final team = teamPips[0] <= teamPips[1] ? 0 : 1;
+    final points = teamPips[1 - team];
+    // The winning-team player with the fewest pips left opens the next hand.
+    var starter = team;
+    var bestPips = 1 << 30;
+    for (var i = team; i < 4; i += 2) {
+      final pips = hands[i].fold<int>(0, (sum, t) => sum + t.pips);
+      if (pips < bestPips) {
+        bestPips = pips;
+        starter = i;
       }
     }
-    final team = bestSeat % 2;
-    var points = 0;
-    for (var i = 0; i < 4; i++) {
-      if (i % 2 != team) {
-        points += hands[i].fold<int>(0, (sum, t) => sum + t.pips);
-      }
-    }
+    nextStarter = starter;
     _award(team, points, 'Blocked');
   }
 
@@ -339,8 +342,9 @@ class Room {
     status = 'handover';
   }
 
-  /// Deals the next hand after the hand-over pause. [_deal] picks the owner
-  /// of the highest double to start, as the opening rule requires.
+  /// Deals the next hand after the hand-over pause. After any finished hand
+  /// the designated winning-side player opens freely with any tile. Only the
+  /// first hand of a match uses the forced highest-double opening.
   void resumeAfterHandover() {
     if (status != 'handover') return;
     final starter = nextStarter;

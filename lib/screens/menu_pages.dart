@@ -803,34 +803,6 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 _RowTile(
                   leading: const Icon(
-                    Icons.storage_rounded,
-                    color: MenuColors.aquaDeep,
-                    size: 26,
-                  ),
-                  title: tr('Clear local data'),
-                  subtitle: tr('Removes settings and cached sprites'),
-                  trailing: SizedBox(
-                    width: 68,
-                    child: MenuPressButton(
-                      onTap: () => _toast(context, tr('Cache cleared')),
-                      height: 30,
-                      depth: 4,
-                      radius: 10,
-                      faceColors: const [Colors.white, MenuColors.frost],
-                      edgeColor: MenuColors.frostEdge,
-                      child: Text(
-                        tr('CLEAR'),
-                        style: TextStyle(
-                          color: MenuColors.navy,
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                _RowTile(
-                  leading: const Icon(
                     Icons.restart_alt_rounded,
                     color: MenuColors.red,
                     size: 28,

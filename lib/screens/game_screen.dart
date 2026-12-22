@@ -80,9 +80,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   bool _handOver = false;
   bool _quitting = false;
 
-  /// How the previous hand ended. A normal win gives the winner a free opening
-  /// (any tile) next hand; a draw/block hands the opening back to the 6-6
-  /// owner, exactly like the first hand of the match.
+  /// How the previous hand ended. After any finished hand the designated
+  /// winning-side player opens the next hand freely with any tile: the player
+  /// who emptied their hand, or on a blocked hand the winning-team player
+  /// with the fewest pips left.
   bool _lastHandBlocked = false;
   int _lastWinnerSeat = 0;
 
@@ -130,7 +131,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         if (_team1Score >= _targetScore || _team2Score >= _targetScore) {
           _dealGame();
         } else {
-          _dealHand(autoSixSix: _lastHandBlocked, starter: _lastWinnerSeat);
+          _dealHand(autoSixSix: false, starter: _lastWinnerSeat);
         }
       }
     } else {
@@ -281,7 +282,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   /// Deals one hand: shuffle 28, 7 each (no boneyard).
   ///
   /// [autoSixSix] `true` means the 6-6 owner opens and the tile is placed
-  /// automatically (first hand of a match, or the hand after a draw).
+  /// automatically (the first hand of a match only).
   /// `false` gives the opening to [starter] with a free choice of any tile.
   void _dealHand({bool autoSixSix = true, int starter = 0}) {
     final tiles = createDoubleSixSet();
@@ -338,10 +339,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   /// Starts the next hand of the same match, keeping the scores.
   ///
-  /// After a normal win the winning player opens with any tile. After a draw
-  /// (blocked hand) the 6-6 owner opens and it is played automatically again.
+  /// The designated winning-side player opens with any tile: the player who
+  /// emptied their hand, or on a blocked hand the winning-team player with the
+  /// fewest pips left.
   void _startNextHand() {
-    _dealHand(autoSixSix: _lastHandBlocked, starter: _lastWinnerSeat);
+    _dealHand(autoSixSix: false, starter: _lastWinnerSeat);
     setState(() {});
     _scheduleBots();
   }
@@ -1075,12 +1077,23 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   /// Blocked hand: the team with the fewest pips wins and scores the other
   /// team's pips.
   void _endBlocked() {
-    // A draw/block: the next hand goes back to the 6-6 opening.
     _lastHandBlocked = true;
     final pips0 = _teamPips(0);
     final pips1 = _teamPips(1);
     final winningTeam = pips0 <= pips1 ? 0 : 1;
     final points = winningTeam == 0 ? pips1 : pips0;
+    // The winning-team player with fewer pips in hand opens the next hand.
+    var bestSeat = winningTeam;
+    var bestPips = 1 << 30;
+    for (var i = winningTeam; i < 4; i += 2) {
+      final hand = i == 0 ? _hand : _players[i].hand;
+      final pips = hand.fold<int>(0, (sum, t) => sum + t.top + t.bottom);
+      if (pips < bestPips) {
+        bestPips = pips;
+        bestSeat = i;
+      }
+    }
+    _lastWinnerSeat = bestSeat;
     _finishHand(winningTeam, points);
   }
 
@@ -1330,6 +1343,12 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    final team1Label = _players.length == 4
+        ? '${_players[0].name} & ${_players[2].name}'
+        : tr('GREEN');
+    final team2Label = _players.length == 4
+        ? '${_players[1].name} & ${_players[3].name}'
+        : tr('RED');
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -1342,6 +1361,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                 team2Score: _team2Score,
                 targetScore: _targetScore,
                 turnFraction: progress,
+                team1Name: team1Label,
+                team2Name: team2Label,
                 onMenu: _confirmLeave,
                 team1Key: _team1Key,
                 team2Key: _team2Key,

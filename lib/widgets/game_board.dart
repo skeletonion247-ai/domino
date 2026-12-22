@@ -801,10 +801,10 @@ SnakeLayout computeLayout(
   }
 
   // Build the original plan and let it settle to the board. [cap] is the
-  // largest scale allowed: 0.75 keeps the classic look, 1.0 uses the full
+  // largest scale allowed: 0.70 keeps the classic look, 1.0 uses the full
   // native sprite resolution when the screen has room.
   SnakeLayout build(double cap, {bool capMiddle = false}) {
-    var s = 0.75;
+    var s = 0.70;
     var placements = plan(s, 3.0, 3.0, capMiddle: capMiddle);
     var bounds = _placementsBounds(placements, s);
     for (var pass = 0; pass < 3; pass++) {
@@ -821,10 +821,10 @@ SnakeLayout computeLayout(
     return SnakeLayout(placements, bounds, s);
   }
 
-  // Original layout, exactly as it was: 0.75 cap, original turn pattern.
+  // Original layout: 0.70 cap, original turn pattern.
   // Practice also caps the middle row here, so the opening keeps the cap even
   // while it stays at the classic size.
-  final classicCap = maxScale == null ? 0.75 : math.min(0.75, maxScale);
+  final classicCap = maxScale == null ? 0.70 : math.min(0.70, maxScale);
   final classic = build(classicCap, capMiddle: smart);
   if (!smart) return classic;
 
@@ -833,7 +833,7 @@ SnakeLayout computeLayout(
   // (it cannot reshuffle between moves), and scaling the finished shape fits
   // the screen exactly instead of re-planning with different gaps.
   SnakeLayout buildScaled(double cap, double topRun, double bottomRun) {
-    const base = 0.75;
+    const base = 0.70;
     final raw = plan(base, topRun, bottomRun, capMiddle: true);
     final rawBounds = _placementsBounds(raw, base);
     final fit = math.min(
@@ -871,7 +871,7 @@ SnakeLayout computeLayout(
   // If the larger shape would overlap a tile, fall back to the classic
   // layout instead of letting tiles hide.
   if (board.length <= 8) return classic;
-  final ramp = math.min(1.0, 0.75 + (board.length - 8) * 0.02);
+  final ramp = math.min(1.0, 0.70 + (board.length - 8) * 0.02);
   final grow = maxScale == null ? ramp : math.min(ramp, maxScale);
   final wide = buildScaled(grow, topRun, bottomRun);
   if (!_placementsOverlap(wide.positions, wide.scale)) return wide;

@@ -1,7 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../l10n/translations.dart';
+import '../theme/arcade_ui.dart';
 import 'level_avatar.dart';
+import 'menu_ui.dart';
 import 'team_avatar.dart';
 
 /// A player's public lobby information. No private hand data belongs here.
@@ -25,8 +29,130 @@ class MatchmakingSeatData {
   bool get isOpen => name.isEmpty;
 }
 
-/// Animated, high-visibility 2v2 lobby board. Pass seats in server order;
-/// seats 0/2 are Green and 1/3 are Red.
+/// Matchmaking lobby: the main menu backdrop, cut into four quadrants by one
+/// vertical and one horizontal line, with one player in each quadrant.
+class MatchmakingLobby extends StatelessWidget {
+  final List<MatchmakingSeatData> seats;
+  final String status;
+  final String? error;
+  final VoidCallback onCancel;
+  final Widget? banner;
+
+  const MatchmakingLobby({
+    super.key,
+    required this.seats,
+    required this.status,
+    required this.onCancel,
+    this.error,
+    this.banner,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Stack(
+        children: [
+          const Positioned.fill(child: MenuBackdrop()),
+          SafeArea(
+            child: Column(
+              children: [
+                if (banner != null) banner!,
+                const SizedBox(height: 12),
+                ArcadePanel(
+                  radius: 14,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 8,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      status,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        color: ArcadeColors.navy,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.6,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Expanded(child: MatchmakingTeamBoard(seats: seats)),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Text(
+                      tr(error!),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        shadows: [Shadow(color: Colors.black54, blurRadius: 6)],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: 170,
+                  child: ArcadeButton(
+                    onTap: onCancel,
+                    height: 44,
+                    depth: 5,
+                    radius: 14,
+                    faceColors: const [Colors.white, ArcadeColors.frost],
+                    edgeColor: ArcadeColors.frostEdge,
+                    child: Center(
+                      child: Text(
+                        tr('CANCEL'),
+                        style: const TextStyle(
+                          color: ArcadeColors.navy,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.8,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The split between the two teams: one vertical and one horizontal line that
+/// cut the board area into four quadrants.
+class _CrossLinesPainter extends CustomPainter {
+  const _CrossLinesPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shadow = Paint()
+      ..color = const Color(0x400B2A5B)
+      ..strokeWidth = 4;
+    final line = Paint()
+      ..color = Colors.white.withValues(alpha: 0.75)
+      ..strokeWidth = 2;
+    final vx = size.width / 2;
+    final hy = size.height / 2;
+    canvas.drawLine(Offset(vx, 0), Offset(vx, size.height), shadow);
+    canvas.drawLine(Offset(0, hy), Offset(size.width, hy), shadow);
+    canvas.drawLine(Offset(vx, 0), Offset(vx, size.height), line);
+    canvas.drawLine(Offset(0, hy), Offset(size.width, hy), line);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CrossLinesPainter oldDelegate) => false;
+}
+
+/// Four quadrants: top-left / bottom-left are Green seats, top-right /
+/// bottom-right are Red seats. Pass seats in server order (0,1,2,3).
 class MatchmakingTeamBoard extends StatelessWidget {
   final List<MatchmakingSeatData> seats;
 
@@ -37,246 +163,183 @@ class MatchmakingTeamBoard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        _TeamRow(title: 'GREEN TEAM', team: 0, seats: [_seat(0), _seat(2)]),
-        const SizedBox(height: 11),
-        _TeamRow(title: 'RED TEAM', team: 1, seats: [_seat(1), _seat(3)]),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final avatarSize =
+            (math.min(constraints.maxWidth / 2, constraints.maxHeight / 2) *
+                    0.32)
+                .clamp(44.0, 68.0);
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: _Quadrant(
+                            seat: _seat(0),
+                            team: 0,
+                            avatarSize: avatarSize,
+                          ),
+                        ),
+                        Expanded(
+                          child: _Quadrant(
+                            seat: _seat(2),
+                            team: 0,
+                            avatarSize: avatarSize,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: _Quadrant(
+                            seat: _seat(1),
+                            team: 1,
+                            avatarSize: avatarSize,
+                          ),
+                        ),
+                        Expanded(
+                          child: _Quadrant(
+                            seat: _seat(3),
+                            team: 1,
+                            avatarSize: avatarSize,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // The cross lines sit exactly on the quadrant borders.
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(painter: _CrossLinesPainter()),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
 
-class _TeamRow extends StatelessWidget {
-  final String title;
+class _Quadrant extends StatelessWidget {
+  final MatchmakingSeatData seat;
   final int team;
-  final List<MatchmakingSeatData> seats;
+  final double avatarSize;
 
-  const _TeamRow({
-    required this.title,
+  const _Quadrant({
+    required this.seat,
     required this.team,
-    required this.seats,
+    required this.avatarSize,
   });
 
   @override
   Widget build(BuildContext context) {
     final color = teamColor(team);
-    final filled = seats.where((seat) => !seat.isOpen).length;
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-      padding: const EdgeInsets.fromLTRB(12, 11, 12, 12),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            color.withValues(alpha: filled == 2 ? 0.14 : 0.085),
-            color.withValues(alpha: 0.035),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(21),
-        border: Border.all(
-          color: color.withValues(alpha: filled == 2 ? 0.45 : 0.26),
-          width: filled == 2 ? 1.5 : 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: color.withValues(alpha: filled == 2 ? 0.12 : 0.055),
-            blurRadius: 13,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 9,
-                height: 9,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: color,
-                  boxShadow: [
-                    BoxShadow(
-                      color: color.withValues(alpha: 0.55),
-                      blurRadius: 7,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                tr(title),
-                style: TextStyle(
-                  color: color,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.35,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                '$filled / 2 ${tr('PLAYERS')}',
-                style: TextStyle(
-                  color: color.withValues(alpha: 0.78),
-                  fontSize: 9,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.7,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _SeatSlot(seat: seats[0], team: team),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: _SeatSlot(seat: seats[1], team: team),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SeatSlot extends StatelessWidget {
-  final MatchmakingSeatData seat;
-  final int team;
-
-  const _SeatSlot({required this.seat, required this.team});
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 420),
-      switchInCurve: Curves.easeOutBack,
-      switchOutCurve: Curves.easeIn,
-      transitionBuilder: (child, animation) => FadeTransition(
-        opacity: animation,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.84, end: 1).animate(animation),
-          child: child,
-        ),
-      ),
+    return Center(
       child: seat.isOpen
-          ? _OpenSeat(key: const ValueKey('open-seat'), team: team)
-          : _OccupiedSeat(
-              key: ValueKey(
-                '${seat.name}|${seat.you}|${seat.bot}|${seat.level}',
-              ),
-              seat: seat,
-              team: team,
-            ),
-    );
-  }
-}
-
-class _OccupiedSeat extends StatelessWidget {
-  final MatchmakingSeatData seat;
-  final int team;
-
-  const _OccupiedSeat({super.key, required this.seat, required this.team});
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = teamColor(team);
-    final label = seat.you
-        ? tr('YOU')
-        : seat.bot
-        ? tr('BOT')
-        : tr('PLAYER');
-
-    return Container(
-      constraints: const BoxConstraints(minHeight: 76),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Colors.white, Color(0xFFF0F5FB)],
-        ),
-        borderRadius: BorderRadius.circular(17),
-        border: Border.all(
-          color: seat.you ? const Color(0xFFFFC84A) : Colors.white,
-          width: seat.you ? 1.8 : 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0B2A5B).withValues(alpha: 0.13),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          LevelAvatar(
-            name: seat.name,
-            team: team,
-            level: seat.level,
-            size: 48,
-            avatarIndex: seat.avatarIndex,
-            frameAsset: seat.frameAsset,
-          ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
+          ? const _OpenSeat()
+          : Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  seat.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Color(0xFF102749),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w900,
+                // Soft team-coloured halo behind the avatar.
+                Container(
+                  width: avatarSize * 1.7,
+                  height: avatarSize * 1.7,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        color.withValues(alpha: 0.38),
+                        color.withValues(alpha: 0.0),
+                      ],
+                    ),
+                  ),
+                  child: Center(
+                    child: LevelAvatar(
+                      name: seat.name,
+                      team: team,
+                      level: seat.level,
+                      size: avatarSize,
+                      avatarIndex: seat.avatarIndex,
+                      frameAsset: seat.frameAsset,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 4),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: seat.you
-                        ? const Color(0xFFFFF1C9)
-                        : accent.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
+                SizedBox(
+                  width: 130,
                   child: Text(
-                    label,
+                    seat.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: seat.you ? const Color(0xFF8A5A00) : accent,
-                      fontSize: 8,
+                      color: seat.you ? const Color(0xFFFFE082) : Colors.white,
+                      fontSize: 13,
                       fontWeight: FontWeight.w900,
-                      letterSpacing: 0.8,
+                      letterSpacing: 0.3,
+                      shadows: const [
+                        Shadow(
+                          color: Color(0xAA0B2A5B),
+                          blurRadius: 6,
+                          offset: Offset(0, 1),
+                        ),
+                      ],
                     ),
                   ),
                 ),
+                const SizedBox(height: 3),
+                _levelChip(seat.level, seat.you),
               ],
             ),
+    );
+  }
+
+  /// Small gold badge with the player's level, like the main menu profile.
+  Widget _levelChip(int level, bool you) {
+    final text = level < 0 ? '·' : '${tr('LEVEL')} $level';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [ArcadeColors.gold, ArcadeColors.goldDeep],
+        ),
+        borderRadius: BorderRadius.circular(8),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.25),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
           ),
         ],
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: you ? ArcadeColors.navy : ArcadeColors.navyDeep,
+          fontSize: 8,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.5,
+        ),
       ),
     );
   }
 }
 
 class _OpenSeat extends StatefulWidget {
-  final int team;
-
-  const _OpenSeat({super.key, required this.team});
+  const _OpenSeat();
 
   @override
   State<_OpenSeat> createState() => _OpenSeatState();
@@ -286,7 +349,7 @@ class _OpenSeatState extends State<_OpenSeat>
     with SingleTickerProviderStateMixin {
   late final AnimationController _pulse = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: const Duration(milliseconds: 1100),
   )..repeat(reverse: true);
 
   @override
@@ -297,60 +360,28 @@ class _OpenSeatState extends State<_OpenSeat>
 
   @override
   Widget build(BuildContext context) {
-    final color = teamColor(widget.team);
-    return AnimatedBuilder(
-      animation: _pulse,
-      builder: (context, _) {
-        final t = Curves.easeInOut.transform(_pulse.value);
-        return Container(
-          constraints: const BoxConstraints(minHeight: 76),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.025 + 0.035 * t),
-            borderRadius: BorderRadius.circular(17),
-            border: Border.all(color: color.withValues(alpha: 0.18 + 0.16 * t)),
-          ),
-          child: Center(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Transform.scale(
-                  scale: 0.94 + 0.1 * t,
-                  child: Icon(
-                    Icons.person_add_alt_1_rounded,
-                    color: color.withValues(alpha: 0.55 + 0.3 * t),
-                    size: 19,
-                  ),
-                ),
-                const SizedBox(width: 7),
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      tr('OPEN SEAT'),
-                      style: TextStyle(
-                        color: color.withValues(alpha: 0.78),
-                        fontSize: 9,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.7,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      tr('WAITING…'),
-                      style: TextStyle(
-                        color: const Color(0xFF0B2A5B).withValues(alpha: 0.55),
-                        fontSize: 9,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+    return FadeTransition(
+      opacity: Tween<double>(
+        begin: 0.4,
+        end: 0.9,
+      ).animate(CurvedAnimation(parent: _pulse, curve: Curves.easeInOut)),
+      child: const Text(
+        '···',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 28,
+          fontWeight: FontWeight.w900,
+          height: 1,
+          letterSpacing: 2,
+          shadows: [
+            Shadow(
+              color: Color(0xAA0B2A5B),
+              blurRadius: 6,
+              offset: Offset(0, 1),
             ),
-          ),
-        );
-      },
+          ],
+        ),
+      ),
     );
   }
 }
