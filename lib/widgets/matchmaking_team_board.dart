@@ -151,8 +151,9 @@ class _CrossLinesPainter extends CustomPainter {
   bool shouldRepaint(covariant _CrossLinesPainter oldDelegate) => false;
 }
 
-/// Four quadrants: top-left / bottom-left are Green seats, top-right /
-/// bottom-right are Red seats. Pass seats in server order (0,1,2,3).
+/// Four seat panels clustered around the middle of the screen: one per
+/// quadrant (top-left / bottom-left are Green seats, top-right / bottom-right
+/// are Red seats). Pass seats in server order (0,1,2,3).
 class MatchmakingTeamBoard extends StatelessWidget {
   final List<MatchmakingSeatData> seats;
 
@@ -165,63 +166,60 @@ class MatchmakingTeamBoard extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final avatarSize =
-            (math.min(constraints.maxWidth / 2, constraints.maxHeight / 2) *
-                    0.32)
-                .clamp(44.0, 68.0);
+        // Big avatars, but the whole group stays in the middle of the table.
+        final avatarSize = (math.min(
+          constraints.maxWidth / 2.4,
+          constraints.maxHeight / 2.4,
+        )).clamp(56.0, 96.0);
+        // The cell holds the halo, the name and the level badge.
+        final halo = avatarSize * 1.55;
+        final cellW = math.max(halo, avatarSize + 26) + 4;
+        final cellH = halo + 36;
+        const gap = 4.0;
+
+        Widget cell(int seatIndex, int team) => SizedBox(
+          width: cellW,
+          height: cellH,
+          child: _Quadrant(
+            seat: _seat(seatIndex),
+            team: team,
+            avatarSize: avatarSize,
+          ),
+        );
+
         return Stack(
           children: [
-            Positioned.fill(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: _Quadrant(
-                            seat: _seat(0),
-                            team: 0,
-                            avatarSize: avatarSize,
-                          ),
-                        ),
-                        Expanded(
-                          child: _Quadrant(
-                            seat: _seat(2),
-                            team: 0,
-                            avatarSize: avatarSize,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: _Quadrant(
-                            seat: _seat(1),
-                            team: 1,
-                            avatarSize: avatarSize,
-                          ),
-                        ),
-                        Expanded(
-                          child: _Quadrant(
-                            seat: _seat(3),
-                            team: 1,
-                            avatarSize: avatarSize,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // The cross lines sit exactly on the quadrant borders.
+            // The cross lines cut the whole screen into four quadrants.
             const Positioned.fill(
               child: IgnorePointer(
                 child: CustomPaint(painter: _CrossLinesPainter()),
+              ),
+            ),
+            // The four seats sit right around the middle point.
+            Positioned.fill(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        cell(0, 0),
+                        const SizedBox(width: gap),
+                        cell(1, 1),
+                      ],
+                    ),
+                    const SizedBox(height: gap),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        cell(2, 0),
+                        const SizedBox(width: gap),
+                        cell(3, 1),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -245,93 +243,95 @@ class _Quadrant extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = teamColor(team);
-    return Center(
-      child: seat.isOpen
-          ? const _OpenSeat()
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Soft team-coloured halo behind the avatar.
-                Container(
-                  width: avatarSize * 1.7,
-                  height: avatarSize * 1.7,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        color.withValues(alpha: 0.38),
-                        color.withValues(alpha: 0.0),
-                      ],
-                    ),
-                  ),
-                  child: Center(
-                    child: LevelAvatar(
-                      name: seat.name,
-                      team: team,
-                      level: seat.level,
-                      size: avatarSize,
-                      avatarIndex: seat.avatarIndex,
-                      frameAsset: seat.frameAsset,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                SizedBox(
-                  width: 130,
-                  child: Text(
-                    seat.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: seat.you ? const Color(0xFFFFE082) : Colors.white,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.3,
-                      shadows: const [
-                        Shadow(
-                          color: Color(0xAA0B2A5B),
-                          blurRadius: 6,
-                          offset: Offset(0, 1),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 3),
-                _levelChip(seat.level, seat.you),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        // Soft team-coloured halo behind the avatar.
+        Container(
+          width: avatarSize * 1.55,
+          height: avatarSize * 1.55,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: RadialGradient(
+              colors: [
+                color.withValues(alpha: 0.4),
+                color.withValues(alpha: 0.0),
               ],
             ),
+          ),
+          child: Center(
+            child: seat.isOpen
+                ? const _OpenSeat()
+                : LevelAvatar(
+                    name: seat.name,
+                    team: team,
+                    level: seat.level,
+                    size: avatarSize,
+                    avatarIndex: seat.avatarIndex,
+                    frameAsset: seat.frameAsset,
+                  ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        if (!seat.isOpen) ...[
+          SizedBox(
+            width: avatarSize + 24,
+            child: Text(
+              seat.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: seat.you ? const Color(0xFFFFE082) : Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.3,
+                shadows: const [
+                  Shadow(
+                    color: Color(0xAA0B2A5B),
+                    blurRadius: 6,
+                    offset: Offset(0, 1),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          _levelChip(seat.level),
+        ],
+      ],
     );
   }
 
-  /// Small gold badge with the player's level, like the main menu profile.
-  Widget _levelChip(int level, bool you) {
-    final text = level < 0 ? '·' : '${tr('LEVEL')} $level';
+  /// Small gold badge with the player's level (number only: the frame
+  /// already carries a level medallion).
+  Widget _levelChip(int level) {
+    final text = level < 0 ? '·' : '$level';
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [ArcadeColors.gold, ArcadeColors.goldDeep],
         ),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(7),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.25),
-            blurRadius: 6,
+            color: Colors.black.withValues(alpha: 0.22),
+            blurRadius: 5,
             offset: const Offset(0, 2),
           ),
         ],
       ),
       child: Text(
         text,
-        style: TextStyle(
-          color: you ? ArcadeColors.navy : ArcadeColors.navyDeep,
+        style: const TextStyle(
+          color: ArcadeColors.navyDeep,
           fontSize: 8,
           fontWeight: FontWeight.w900,
-          letterSpacing: 0.5,
+          letterSpacing: 0.4,
         ),
       ),
     );

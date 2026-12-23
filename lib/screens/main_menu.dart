@@ -307,12 +307,23 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  '${profile.xp} / ${profile.xpGoal} XP',
-                  style: TextStyle(
-                    color: _C.navy.withValues(alpha: 0.6),
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
+                // One line only: on narrow phones this used to wrap
+                // vertically and stretch the card.
+                SizedBox(
+                  height: 12,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '${profile.xp} / ${profile.xpGoal} XP',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        color: _C.navy.withValues(alpha: 0.6),
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -329,10 +340,11 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
     );
   }
 
-  /// Small gold level badge next to the player name.
+  /// Small gold level badge next to the player name. It shows the number
+  /// only, so it stays narrow on small phones.
   Widget _levelChip(int level) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topCenter,
@@ -349,12 +361,12 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
         ],
       ),
       child: Text(
-        '${tr('LEVEL')} $level',
+        '$level',
         style: const TextStyle(
           color: _C.navy,
           fontSize: 8.5,
           fontWeight: FontWeight.w900,
-          letterSpacing: 0.6,
+          letterSpacing: 0.4,
         ),
       ),
     );
@@ -372,12 +384,21 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
           children: [
             Image.asset(asset, width: 22, height: 22),
             const SizedBox(width: 5),
-            Text(
-              value,
-              style: const TextStyle(
-                color: _C.navy,
-                fontSize: 13,
-                fontWeight: FontWeight.w900,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 58),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: const TextStyle(
+                    color: _C.navy,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
               ),
             ),
           ],

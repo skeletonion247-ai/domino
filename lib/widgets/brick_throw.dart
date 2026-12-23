@@ -16,15 +16,16 @@ class BrickThrow {
   static const double _launchMs = 480;
   static const double _hitMs = 720;
 
-  /// Real sprites cut from the meme image; painted fallbacks are used when
-  /// the assets are missing.
-  static const String handAsset = 'assets/ui/arm1.png';
+  /// A real hand (cut-out photo) grips and flings the brick. The painted
+  /// fallback is used when the asset is missing.
+  static const String handAsset = 'assets/ui/hand_throw.png';
   static const String brickAsset = 'assets/ui/memebrick.png';
-  // Grip point inside the hand sprite.
-  static const double handW = 108;
-  static const double handH = 130;
-  static const double gripFx = 0.477;
-  static const double gripFy = 0.025;
+  // Drawn size of the photo hand.
+  static const double handW = 172;
+  static const double handH = 124;
+  // Palm centre inside the hand image (where the brick rests).
+  static const double gripFx = 0.66;
+  static const double gripFy = 0.30;
   static const double brickW = 40;
   static const double brickH = 50;
 
@@ -61,8 +62,7 @@ class BrickThrow {
                     _brickAt(launchFrom, to, ms - i * 26, ghost: i),
                 if (ms >= _launchMs && ms < _hitMs + 400)
                   _brickAt(launchFrom, to, ms),
-                if (ms > _hitMs - 20 && ms < _hitMs + 170)
-                  _flash(ms),
+                if (ms > _hitMs - 20 && ms < _hitMs + 170) _flash(ms),
               ],
             );
           },
@@ -83,36 +83,44 @@ class BrickThrow {
     return run;
   }
 
+  /// Base angle of the photo hand: the forearm runs off the bottom of the
+  /// screen and the fingers point up and forward.
+  static const double _baseAngle = -0.75;
+
   static (Offset pos, double angle) _handPose(Offset from, double ms) {
     if (ms < 140) {
       final p = Curves.easeOut.transform((ms / 140).clamp(0.0, 1.0));
-      return (from + Offset(0, 38 * (1 - p)), -0.10);
+      return (from + Offset(0, 30 * (1 - p)), _baseAngle + 0.35 * (1 - p));
     }
     if (ms < _launchMs) {
-      // Long, trembling wind-up.
+      // Long, trembling wind-up: the hand pulls back before the throw.
       final p = ((ms - 140) / (_launchMs - 140)).clamp(0.0, 1.0);
-      final tremble = math.sin(ms * 0.09) * 0.06 * p;
+      final tremble = math.sin(ms * 0.09) * 0.05 * p;
       return (
-        from + Offset(-16 * Curves.easeOut.transform(p), math.sin(ms * 0.07) * 1.6 * p),
-        -0.10 - 0.85 * Curves.easeIn.transform(p) + tremble,
+        from +
+            Offset(
+              -14 * Curves.easeOut.transform(p),
+              math.sin(ms * 0.07) * 1.6 * p,
+            ),
+        _baseAngle - 0.55 * Curves.easeIn.transform(p) + tremble,
       );
     }
     if (ms < 590) {
-      // Violent snap.
+      // Violent snap forward.
       final p = ((ms - _launchMs) / 110).clamp(0.0, 1.0);
       return (
-        from + Offset(-16 * (1 - p), 0),
-        -0.95 + 1.35 * Curves.easeIn.transform(p),
+        from + Offset(-14 * (1 - p), 0),
+        _baseAngle - 0.55 + 1.15 * Curves.easeIn.transform(p),
       );
     }
     final p = ((ms - 590) / 370).clamp(0.0, 1.0);
-    return (from + Offset(0, 48 * p), 0.40);
+    return (from + Offset(0, 44 * p), _baseAngle + 0.60 + 0.35 * p);
   }
 
+  /// The brick rests in the open palm.
   static Offset _grip(Offset from, double ms) {
     final (pos, angle) = _handPose(from, ms);
-    final v = Offset(-46 * math.sin(angle), -46 * math.cos(angle));
-    return pos + v;
+    return pos + const Offset(0, -6);
   }
 
   static double _handOpacity(double ms) {
@@ -124,41 +132,72 @@ class BrickThrow {
   static Widget _hand(Offset from, double ms) {
     final (pos, angle) = _handPose(from, ms);
     final angry = ms > 160 && ms < _launchMs;
+    final opacity = _handOpacity(ms);
+    // Motion trail: the hand leaves a blur behind while it snaps forward.
+    final trail = ms > _launchMs && ms < _launchMs + 220
+        ? (1 - (ms - _launchMs) / 220).clamp(0.0, 1.0)
+        : 0.0;
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        for (var i = 3; i >= 1; i--)
+          if (trail > 0.02)
+            _handImage(
+              pos,
+              angle - i * 0.16 * trail,
+              opacity * 0.22 * trail / i,
+              key: 'hand-trail-$i',
+            ),
+        if (angry)
+          Positioned(
+            left: pos.dx - 54,
+            top: pos.dy - 54,
+            width: 108,
+            height: 108,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFFF3B30).withValues(alpha: 0.32),
+                    blurRadius: 26,
+                    spreadRadius: 6,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        _handImage(pos, angle, opacity, key: 'brick-hand'),
+      ],
+    );
+  }
+
+  /// The photo hand, rotated around the palm.
+  static Widget _handImage(
+    Offset pos,
+    double angle,
+    double opacity, {
+    required String key,
+  }) {
     return Positioned(
-      left: pos.dx - 40,
-      top: pos.dy - 52,
-      width: 80,
-      height: 160,
+      left: pos.dx - gripFx * handW,
+      top: pos.dy - gripFy * handH,
+      width: handW,
+      height: handH,
       child: Opacity(
-        opacity: _handOpacity(ms),
+        opacity: opacity.clamp(0.0, 1.0),
         child: Transform.rotate(
           angle: angle,
-          alignment: const Alignment(0, -0.35),
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              if (angry)
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFFFF3B30).withValues(alpha: 0.55),
-                          blurRadius: 18,
-                          spreadRadius: 2,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              const Positioned.fill(
-                child: CustomPaint(
-                  key: Key('brick-hand'),
-                  painter: _HandPainter(),
-                ),
-              ),
-            ],
+          // Rotate around the palm so the wrist swings, not the fingers.
+          alignment: Alignment(gripFx * 2 - 1, gripFy * 2 - 1),
+          child: Image.asset(
+            handAsset,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => const CustomPaint(
+              key: Key('brick-hand-fallback'),
+              painter: _HandPainter(),
+            ),
           ),
         ),
       ),
@@ -192,12 +231,7 @@ class BrickThrow {
     );
   }
 
-  static Widget _brickAt(
-    Offset from,
-    Offset to,
-    double ms, {
-    int ghost = 0,
-  }) {
+  static Widget _brickAt(Offset from, Offset to, double ms, {int ghost = 0}) {
     const width = brickW;
     const height = brickH;
     Offset pos;
@@ -210,8 +244,7 @@ class BrickThrow {
       final p = Curves.easeInQuad.transform(
         ((ms - _launchMs) / (_hitMs - _launchMs)).clamp(0.0, 1.0),
       );
-      pos =
-          Offset.lerp(from, to, p)! + Offset(0, -80 * 4 * p * (1 - p));
+      pos = Offset.lerp(from, to, p)! + Offset(0, -80 * 4 * p * (1 - p));
       angle = p * math.pi * 6;
       scale = 1.0 + 0.12 * p;
     } else if (ms < _hitMs + 130) {
@@ -241,10 +274,7 @@ class BrickThrow {
         opacity: opacity.clamp(0.0, 1.0),
         child: Transform.rotate(
           angle: angle,
-          child: Transform.scale(
-            scale: scale,
-            child: _brickImage(),
-          ),
+          child: Transform.scale(scale: scale, child: _brickImage()),
         ),
       ),
     );
@@ -257,7 +287,11 @@ class BrickThrow {
       children: [
         for (var i = 0; i < 4; i++)
           Positioned(
-            left: from.dx - 6 + (i.isEven ? -18 : 16) + math.sin(ms / 120 + i) * 6,
+            left:
+                from.dx -
+                6 +
+                (i.isEven ? -18 : 16) +
+                math.sin(ms / 120 + i) * 6,
             top: from.dy - 46 - (14 + 26 * t) - i * 4,
             width: 12 + 8 * t,
             height: 12 + 8 * t,
@@ -279,9 +313,7 @@ class BrickThrow {
     final t = ((ms - (_hitMs - 20)) / 190).clamp(0.0, 1.0);
     return Positioned.fill(
       child: IgnorePointer(
-        child: ColoredBox(
-          color: Color.fromRGBO(255, 70, 60, 0.28 * (1 - t)),
-        ),
+        child: ColoredBox(color: Color.fromRGBO(255, 70, 60, 0.28 * (1 - t))),
       ),
     );
   }
@@ -486,11 +518,7 @@ class _HandPainter extends CustomPainter {
     canvas.translate(w * 0.23, h * 0.46);
     canvas.rotate(-0.95);
     final thumb = RRect.fromRectAndRadius(
-      Rect.fromCenter(
-        center: Offset.zero,
-        width: w * 0.21,
-        height: h * 0.28,
-      ),
+      Rect.fromCenter(center: Offset.zero, width: w * 0.21, height: h * 0.28),
       Radius.circular(w * 0.105),
     );
     canvas.drawRRect(thumb, skin);
