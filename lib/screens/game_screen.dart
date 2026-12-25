@@ -87,6 +87,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   bool _lastHandBlocked = false;
   int _lastWinnerSeat = 0;
 
+  /// True on the very first hand of a match: the 6-6 owner opens by playing
+  /// the tile themselves (no automatic opening move).
+  bool _forcedOpening = false;
+
   /// Guards against crediting the same practice match twice.
   bool _matchRecorded = false;
 
@@ -310,6 +314,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
     _current = starter % 4;
     if (autoSixSix) {
+      // The 6-6 owner opens the match by playing the tile themselves: the
+      // opening move is never automatic, so nobody sees a tile fly before
+      // the players are seated.
       final hands = [
         _hand,
         _players[1].hand,
@@ -317,16 +324,17 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         _players[3].hand,
       ];
       for (var i = 0; i < hands.length; i++) {
-        final index = hands[i].indexWhere(
+        final hasSixSix = hands[i].any(
           (tile) => tile.isDouble && tile.top == 6,
         );
-        if (index >= 0) {
-          final sixSix = hands[i].removeAt(index);
-          _board.add(PlacedTile(sixSix, 'center', 6));
-          _current = (i + 1) % 4;
+        if (hasSixSix) {
+          _current = i;
           break;
         }
       }
+      _forcedOpening = true;
+    } else {
+      _forcedOpening = false;
     }
 
     _topRun = 3;
@@ -397,8 +405,15 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   Set<DominoTile> get _playable {
     if (_handOver || _animating || _current != 0) return {};
-    // Free opening (winner starts the hand): every tile may be played.
-    if (_boardEmpty) return _hand.toSet();
+    if (_boardEmpty) {
+      if (_forcedOpening) {
+        // The match opens with the 6-6, played by its owner.
+        final forced = _hand.where((t) => t.isDouble && t.top == 6);
+        return forced.isEmpty ? const <DominoTile>{} : forced.toSet();
+      }
+      // Free opening (winner starts the hand): every tile may be played.
+      return _hand.toSet();
+    }
     final (left, right) = _openEnds();
     return _hand.where((t) => t.matches(left) || t.matches(right)).toSet();
   }
@@ -487,7 +502,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _hand.remove(tile);
       _stagedTile = null;
       _board.add(PlacedTile(tile, side, connected));
-      _current = 1;
+      _forcedOpening = false;
+      // Café direction: the next player sits on your right.
+      _current = _nextSeat(0);
       _consecutivePasses = 0;
       _animating = false;
       _selected = null;
@@ -971,9 +988,20 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     final player = _players[_current];
     // Free opening (bot won the previous hand): it may lead with any tile.
     if (_boardEmpty) {
-      final tile =
-          AiPlayer.chooseMove(player.hand, const [], true) ??
-          (player.hand.isEmpty ? null : player.hand.first);
+      DominoTile? tile;
+      if (_forcedOpening) {
+        // The match opens with the 6-6.
+        for (final t in player.hand) {
+          if (t.isDouble && t.top == 6) {
+            tile = t;
+            break;
+          }
+        }
+      } else {
+        tile =
+            AiPlayer.chooseMove(player.hand, const [], true) ??
+            (player.hand.isEmpty ? null : player.hand.first);
+      }
       if (tile == null) {
         _registerPass();
         return;
@@ -1031,7 +1059,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       setState(() {
         _board.add(PlacedTile(tile, side, connected));
         _animating = false;
-        _current = (seat + 1) % 4;
+        _forcedOpening = false;
+        _current = _nextSeat(seat);
         _selected = null;
         _dragTile = null;
         _consecutivePasses = 0;
@@ -1059,6 +1088,12 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     return box.localToGlobal(Offset.zero) & box.size;
   }
 
+  /// The next seat in play order.
+  ///
+  /// The café way (Algeria/Maghreb): play passes to the player on your right,
+  /// i.e. counter-clockwise around the table.
+  static int _nextSeat(int seat) => (seat + 3) % 4;
+
   /// A player could not play. Count the pass; four in a row blocks the hand.
   void _registerPass() {
     _consecutivePasses++;
@@ -1067,7 +1102,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       return;
     }
     setState(() {
-      _current = (_current + 1) % 4;
+      _current = _nextSeat(_current);
       _selected = null;
       _dragTile = null;
     });
@@ -1427,7 +1462,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                       left: 0,
                       top: 0,
                       bottom: 0,
-                      child: Center(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
                         child: ValueListenableBuilder<double>(
                           valueListenable: _turnProgress,
                           builder: (context, progress, _) => OpponentSeat(
@@ -1448,7 +1484,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                       right: 0,
                       top: 0,
                       bottom: 0,
-                      child: Center(
+                      child: Align(
+                        alignment: Alignment.centerRight,
                         child: ValueListenableBuilder<double>(
                           valueListenable: _turnProgress,
                           builder: (context, progress, _) => OpponentSeat(

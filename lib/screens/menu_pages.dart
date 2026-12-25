@@ -8,6 +8,7 @@ import '../services/account_service.dart';
 import '../services/frame_catalog.dart';
 import '../services/player_profile.dart';
 import '../widgets/auth_dialog.dart';
+import '../widgets/edit_name_dialog.dart';
 import '../widgets/level_avatar.dart';
 import '../widgets/menu_ui.dart';
 import 'frames_page.dart';
@@ -966,42 +967,7 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _editName() async {
-    final controller = TextEditingController(text: PlayerProfile.instance.name);
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text(
-          tr('Edit name'),
-          style: const TextStyle(
-            color: MenuColors.navy,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 12,
-          textCapitalization: TextCapitalization.characters,
-          decoration: InputDecoration(
-            hintText: tr('Your name'),
-            counterText: '',
-          ),
-          onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(tr('CANCEL')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: Text(tr('SAVE')),
-          ),
-        ],
-      ),
-    );
+    final name = await showEditNameDialog(context);
     if (name != null && name.isNotEmpty && mounted) {
       PlayerProfile.instance.setName(name);
     }

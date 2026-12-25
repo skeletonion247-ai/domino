@@ -208,40 +208,59 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
   // -----------------------------------------------------------------------
 
   Widget _buildTopBar() {
+    // The profile card gets the full width; the coins and gems sit on their
+    // own row underneath so the name and XP bar keep their size on small
+    // phones. On wide screens they stay inline, next to the card.
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final contentWidth = math.min(screenWidth - 28, 460);
+
+    final profile = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _openPage(const ProfilePage()),
+      child: ListenableBuilder(
+        listenable: PlayerProfile.instance,
+        builder: (context, _) => _buildProfileCard(),
+      ),
+    );
+    final coin = ListenableBuilder(
+      listenable: PlayerProfile.instance,
+      builder: (context, _) => _currencyPill(
+        'assets/ui/icon_ico_coin.png',
+        PlayerProfile.instance.formattedCoins,
+        _openStore,
+      ),
+    );
+    final gem = ListenableBuilder(
+      listenable: PlayerProfile.instance,
+      builder: (context, _) => _currencyPill(
+        'assets/ui/icon_ico_gem.png',
+        '${PlayerProfile.instance.gems}',
+        _openStore,
+      ),
+    );
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(
-        children: [
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _openPage(const ProfilePage()),
-              child: ListenableBuilder(
-                listenable: PlayerProfile.instance,
-                builder: (context, _) => _buildProfileCard(),
-              ),
+      child: contentWidth >= 430
+          ? Row(
+              children: [
+                Expanded(child: profile),
+                const SizedBox(width: 8),
+                coin,
+                const SizedBox(width: 6),
+                gem,
+              ],
+            )
+          : Column(
+              children: [
+                profile,
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [coin, const SizedBox(width: 6), gem],
+                ),
+              ],
             ),
-          ),
-          const SizedBox(width: 8),
-          ListenableBuilder(
-            listenable: PlayerProfile.instance,
-            builder: (context, _) => _currencyPill(
-              'assets/ui/icon_ico_coin.png',
-              PlayerProfile.instance.formattedCoins,
-              _openStore,
-            ),
-          ),
-          const SizedBox(width: 6),
-          ListenableBuilder(
-            listenable: PlayerProfile.instance,
-            builder: (context, _) => _currencyPill(
-              'assets/ui/icon_ico_gem.png',
-              '${PlayerProfile.instance.gems}',
-              _openStore,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -282,6 +301,12 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
                     ),
                     const SizedBox(width: 6),
                     _levelChip(profile.level),
+                    const Spacer(),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: _C.navy.withValues(alpha: 0.28),
+                      size: 20,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 7),
@@ -328,12 +353,6 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: 4),
-          Icon(
-            Icons.chevron_right_rounded,
-            color: _C.navy.withValues(alpha: 0.28),
-            size: 22,
           ),
         ],
       ),

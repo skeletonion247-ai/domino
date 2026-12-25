@@ -109,8 +109,6 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
   final ValueNotifier<double> _turnProgress = ValueNotifier<double>(1);
   Timer? _turnTicker;
   Timer? _passTimer;
-  Timer? _openingTimer;
-  bool _openingPending = false;
   int _timerTurn = -1;
 
   /// Credits the finished online match to the local profile once.
@@ -140,7 +138,6 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     _reconnectTimer?.cancel();
     _turnTicker?.cancel();
     _passTimer?.cancel();
-    _openingTimer?.cancel();
     _flyEntry?.remove();
     _flyEntry = null;
     _revealRun?.dispose();
@@ -333,7 +330,6 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
             message['status']?.toString() ?? 'playing',
           );
           _syncAutoPass();
-          _maybeAutoOpening();
           _maybeGrowVerticalRuns();
 
           // Points fly from the losing seats to the winner's counter.
@@ -503,29 +499,6 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
     _passTimer = Timer(const Duration(milliseconds: 1200), () {
       if (!mounted || !_myTurn || _playable.isNotEmpty) return;
       _send({'type': 'pass'});
-    });
-  }
-
-  /// Only the first hand of a match opens with the highest double, played
-  /// automatically when this client owns it. After any finished hand the
-  /// server sets freeOpening and the winner picks their opening tile.
-  void _maybeAutoOpening() {
-    if (!_myTurn || !_board.isEmpty || _freeOpening) {
-      _openingPending = false;
-      _openingTimer?.cancel();
-      return;
-    }
-    if (_openingPending) return;
-    final tile = _highestDouble();
-    if (tile == null) return;
-    _openingPending = true;
-    _openingTimer = Timer(const Duration(milliseconds: 600), () {
-      if (!mounted || !_myTurn || !_board.isEmpty || _freeOpening) {
-        _openingPending = false;
-        return;
-      }
-      _openingPending = false;
-      _play(tile, 'right');
     });
   }
 
@@ -1797,7 +1770,8 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                         left: 0,
                         top: 0,
                         bottom: 0,
-                        child: Center(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
                           child: _opponent(
                             (_seat + 1) % 4,
                             players,
@@ -1811,7 +1785,8 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
                         right: 0,
                         top: 0,
                         bottom: 0,
-                        child: Center(
+                        child: Align(
+                          alignment: Alignment.centerRight,
                           child: _opponent(
                             (_seat + 3) % 4,
                             players,

@@ -202,8 +202,9 @@ class Room {
 
   bool handHasMove(int seat) => hands[seat].any(canPlay);
 
+  /// Play passes to the player on your right (café way: counter-clockwise).
   void _advance() {
-    turn = (turn + 1) % 4;
+    turn = (turn + 3) % 4;
   }
 
   void play(int seat, Tile tile, String side) {

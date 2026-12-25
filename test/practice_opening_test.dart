@@ -35,21 +35,31 @@ void main() {
     PracticeSession.instance.clear();
   }
 
-  testWidgets('first hand: the 6-6 is played automatically', (tester) async {
+  testWidgets('first hand: the 6-6 owner opens by hand', (tester) async {
     PracticeSession.instance.clear();
 
     await tester.pumpWidget(const MaterialApp(home: GameScreen()));
     await tester.pump();
 
     final session = PracticeSession.instance;
-    // The opening 6-6 is already on the board, and the dealt hands hold the
-    // other 27 tiles.
-    expect(session.board.length, 1);
-    expect(session.board.first.tile, const DominoTile(6, 6));
+    // Nothing is played automatically: the board is empty, the 6-6 is still
+    // in its owner's hand and that seat holds the turn.
+    expect(session.board, isEmpty);
     final dealt =
         session.hand.length +
         session.players.fold<int>(0, (sum, p) => sum + p.hand.length);
-    expect(dealt, 27);
+    expect(dealt, 28);
+
+    final hands = <List<DominoTile>>[
+      session.hand,
+      session.players[1].hand,
+      session.players[2].hand,
+      session.players[3].hand,
+    ];
+    final owner = hands.indexWhere(
+      (hand) => hand.any((t) => t == const DominoTile(6, 6)),
+    );
+    expect(owner, isNonNegative);
 
     await unmount(tester);
   });

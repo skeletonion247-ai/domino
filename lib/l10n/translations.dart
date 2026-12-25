@@ -210,6 +210,7 @@ const Map<String, String> _ar = <String, String>{
   'incoming': 'طلب وارد',
   'pending': 'معلّق',
   'Sound, feedback and table options': 'الصوت والتغذية الراجعة وخيارات الطاولة',
+  'Enter a name': 'أدخل اسماً',
   'Edit name': 'تعديل الاسم',
   'Your name': 'اسمك',
   'LEVEL': 'المستوى',

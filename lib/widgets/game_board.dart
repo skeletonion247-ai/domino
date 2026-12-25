@@ -705,28 +705,30 @@ SnakeLayout computeLayout(
   }
 
   const middleCount = 3;
-  final middle = board.skip(1).take(middleCount - 1).toList();
   double segmentUnits(Iterable<PlacedTile> tiles) =>
       tiles.fold<double>(0, (sum, p) => sum + (p.tile.isDouble ? 0.5 : 1.0));
-  final leftMiddle = segmentUnits(middle.where((p) => p.side == 'left'));
-  final rightMiddle = segmentUnits(middle.where((p) => p.side == 'right'));
 
-  final playedTiles = board.skip(1);
-  final left = playedTiles.where((p) => p.side == 'left').toList();
-  final right = playedTiles.where((p) => p.side == 'right').toList();
-  final top = playedTiles.where((p) => p.side == 'top').toList();
-  final bottom = playedTiles.where((p) => p.side == 'bottom').toList();
-  final topMiddle = segmentUnits(middle.where((p) => p.side == 'top'));
-  final bottomMiddle = segmentUnits(middle.where((p) => p.side == 'bottom'));
-
-  List<TilePlacement> plan(
+  List<TilePlacement> planFor(
+    List<PlacedTile> b,
     double s,
     double topRun,
     double bottomRun, {
     bool capMiddle = false,
   }) {
+    final middle = b.skip(1).take(middleCount - 1).toList();
+    final leftMiddle = segmentUnits(middle.where((p) => p.side == 'left'));
+    final rightMiddle = segmentUnits(middle.where((p) => p.side == 'right'));
+
+    final playedTiles = b.skip(1);
+    final left = playedTiles.where((p) => p.side == 'left').toList();
+    final right = playedTiles.where((p) => p.side == 'right').toList();
+    final top = playedTiles.where((p) => p.side == 'top').toList();
+    final bottom = playedTiles.where((p) => p.side == 'bottom').toList();
+    final topMiddle = segmentUnits(middle.where((p) => p.side == 'top'));
+    final bottomMiddle = segmentUnits(middle.where((p) => p.side == 'bottom'));
+
     final placements = <TilePlacement>[];
-    final center = board.first.tile;
+    final center = b.first.tile;
     final centerHorizontal = !center.isDouble;
     final centerW = (centerHorizontal ? _tileW : _tileH) * s;
     final centerH = (centerHorizontal ? _tileH : _tileW) * s;
@@ -800,14 +802,47 @@ SnakeLayout computeLayout(
     return placements;
   }
 
+  /// Where the next tile would land at each open end of the chain, planned
+  /// with the same turn rules. Only these landing slots are reserved - not a
+  /// margin around the whole snake.
+  List<Rect> openSlots(
+    double s,
+    double topRun,
+    double bottomRun, {
+    required bool capMiddle,
+  }) {
+    final slots = <Rect>[];
+    for (final side in const ['left', 'right']) {
+      final sim = <PlacedTile>[
+        ...board,
+        PlacedTile(const DominoTile(0, 1), side, 0),
+      ];
+      final p = planFor(sim, s, topRun, bottomRun, capMiddle: capMiddle).last;
+      slots.add(
+        Rect.fromCenter(
+          center: p.offset,
+          width: (p.horizontal ? _tileW : _tileH) * s,
+          height: (p.horizontal ? _tileH : _tileW) * s,
+        ),
+      );
+    }
+    return slots;
+  }
+
   // Build the original plan and let it settle to the board. [cap] is the
   // largest scale allowed: 0.70 keeps the classic look, 1.0 uses the full
   // native sprite resolution when the screen has room.
   SnakeLayout build(double cap, {bool capMiddle = false}) {
     var s = 0.70;
-    var placements = plan(s, 3.0, 3.0, capMiddle: capMiddle);
-    var bounds = _placementsBounds(placements, s);
+    var placements = planFor(board, s, 3.0, 3.0, capMiddle: capMiddle);
+    var bounds = _withSlots(
+      _placementsBounds(placements, s),
+      openSlots(s, 3.0, 3.0, capMiddle: capMiddle),
+    );
     for (var pass = 0; pass < 3; pass++) {
+      // Only the landing slots for the next tile at the two open ends have to
+      // fit with the chain, so the board zooms out when the snake reaches the
+      // edge instead of crowding the next tile out.
       final fit = math.min(
         maxWidth * 0.94 / math.max(bounds.width, 1),
         maxHeight * 0.94 / math.max(bounds.height, 1),
@@ -815,8 +850,11 @@ SnakeLayout computeLayout(
       final next = math.max(0.1, math.min(cap, s * fit));
       if ((next - s).abs() < 0.001) break;
       s = next;
-      placements = plan(s, 3.0, 3.0, capMiddle: capMiddle);
-      bounds = _placementsBounds(placements, s);
+      placements = planFor(board, s, 3.0, 3.0, capMiddle: capMiddle);
+      bounds = _withSlots(
+        _placementsBounds(placements, s),
+        openSlots(s, 3.0, 3.0, capMiddle: capMiddle),
+      );
     }
     return SnakeLayout(placements, bounds, s);
   }
@@ -834,8 +872,12 @@ SnakeLayout computeLayout(
   // the screen exactly instead of re-planning with different gaps.
   SnakeLayout buildScaled(double cap, double topRun, double bottomRun) {
     const base = 0.70;
-    final raw = plan(base, topRun, bottomRun, capMiddle: true);
-    final rawBounds = _placementsBounds(raw, base);
+    final raw = planFor(board, base, topRun, bottomRun, capMiddle: true);
+    final rawBounds = _withSlots(
+      _placementsBounds(raw, base),
+      openSlots(base, topRun, bottomRun, capMiddle: true),
+    );
+    // The chain plus the open-end landing slots must fit on the table.
     final fit = math.min(
       maxWidth * 0.94 / math.max(rawBounds.width, 1),
       maxHeight * 0.94 / math.max(rawBounds.height, 1),
@@ -1144,6 +1186,15 @@ void _addSide(
     // Crosswise doubles use about half the path length, so count as 0.5.
     segLeft -= tile.isDouble ? 0.5 : 1.0;
   }
+}
+
+/// Expands [bounds] to include the reserved landing slots at the open ends.
+Rect _withSlots(Rect bounds, List<Rect> slots) {
+  var r = bounds;
+  for (final s in slots) {
+    r = r.expandToInclude(s);
+  }
+  return r;
 }
 
 Rect _placementsBounds(List<TilePlacement> placements, double s) {
